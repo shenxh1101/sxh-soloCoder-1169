@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>虚拟鱼菜共生系统模拟器</title>
   <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div class="app-container">
@@ -39,7 +39,15 @@
         </div>
         <div class="visualization-container">
           <div class="grow-bed">
-            <div class="grow-bed-label">种植床</div>
+            <div class="grow-bed-label">
+              <span>种植床</span>
+              <div class="bed-pagination">
+                <button class="bed-page-btn" id="bedPrevPage" disabled>◀</button>
+                <span class="bed-page-info" id="bedPageInfo">1/1</span>
+                <button class="bed-page-btn" id="bedNextPage" disabled>▶</button>
+                <button class="bed-expand-btn" id="bedExpandBtn" title="扩展床位">➕扩展</button>
+              </div>
+            </div>
             <div class="plants-container" id="plantsContainer"></div>
           </div>
           <div class="water-flow" id="waterFlow">
@@ -198,6 +206,51 @@
             </div>
           </div>
         </div>
+        <div class="autocare-section">
+          <div class="autocare-header">
+            <h3 class="autocare-title">🤖 自动养护策略</h3>
+            <span class="autocare-hint">根据阈值自动执行养护操作</span>
+          </div>
+          <div class="autocare-grid">
+            <label class="toggle-item">
+              <input type="checkbox" class="toggle-switch" id="autoWaterChange" checked>
+              <span class="toggle-label">自动换水</span>
+              <span class="toggle-desc">氨氮≥2mg/L时换水30%</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" class="toggle-switch" id="autoAeration" checked>
+              <span class="toggle-label">自动增氧</span>
+              <span class="toggle-desc">溶解氧≤5mg/L时增氧</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" class="toggle-switch" id="autoPauseFeed">
+              <span class="toggle-label">暂停喂食</span>
+              <span class="toggle-desc">水质危险时自动停止喂食</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" class="toggle-switch" id="autoReplant" checked>
+              <span class="toggle-label">自动补种</span>
+              <span class="toggle-desc">采收后自动补种同类植物</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-experiments">
+        <div class="panel-header">
+          <h2 class="panel-title">🧪 实验方案</h2>
+          <div class="experiment-actions">
+            <button class="mini-btn" id="btnSaveExperiment">💾 保存方案</button>
+            <button class="mini-btn" id="btnCompareExperiments">📊 对比</button>
+          </div>
+        </div>
+        <div class="experiment-list" id="experimentList">
+          <div class="empty-state">暂无方案，点击"保存方案"创建</div>
+        </div>
+        <div class="experiment-compare" id="experimentCompare" style="display:none;">
+          <h3 class="compare-title">方案对比结果</h3>
+          <div class="compare-table" id="compareTable"></div>
+        </div>
       </section>
 
       <section class="panel panel-organisms">
@@ -266,14 +319,26 @@
             </div>
           </div>
           <div class="report-section">
-            <div class="report-section-title">🌿 植物生长进度</div>
+            <div class="report-section-title">🌿 植物生长与采收</div>
             <div class="report-stats" id="plantReportStats">
               <div class="report-stat"><span class="stat-label">总数量</span><span class="stat-value" id="plantCount">0</span></div>
               <div class="report-stat"><span class="stat-label">平均健康</span><span class="stat-value" id="plantAvgHealth">--%</span></div>
               <div class="report-stat"><span class="stat-label">可收获</span><span class="stat-value" id="plantHarvestable">0</span></div>
               <div class="report-stat"><span class="stat-label">硝酸盐吸收</span><span class="stat-value" id="plantNitrateRate">--</span><span class="stat-unit">mg/h</span></div>
+              <div class="report-stat"><span class="stat-label">累计采收</span><span class="stat-value stat-harvest" id="totalHarvests">0</span><span class="stat-unit">次</span></div>
+              <div class="report-stat"><span class="stat-label">估算产量</span><span class="stat-value stat-harvest" id="totalYield">0</span><span class="stat-unit">kg</span></div>
             </div>
             <div class="plant-progress-list" id="plantProgressList"></div>
+            <div class="harvest-log" id="harvestLog"></div>
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">🤖 自动养护记录</div>
+            <div class="report-stats">
+              <div class="report-stat"><span class="stat-label">自动换水</span><span class="stat-value" id="autoWaterCount">0</span><span class="stat-unit">次</span></div>
+              <div class="report-stat"><span class="stat-label">自动增氧</span><span class="stat-value" id="autoAerationCount">0</span><span class="stat-unit">次</span></div>
+              <div class="report-stat"><span class="stat-label">暂停喂食</span><span class="stat-value" id="pauseFeedCount">0</span><span class="stat-unit">次</span></div>
+              <div class="report-stat"><span class="stat-label">自动补种</span><span class="stat-value" id="autoReplantCount">0</span><span class="stat-unit">次</span></div>
+            </div>
           </div>
           <div class="report-section">
             <div class="report-section-title">⚠️ 水质风险统计</div>
@@ -290,6 +355,10 @@
             <div class="suggestion-list" id="suggestionList">
               <div class="suggestion-item suggestion-good">✅ 系统运行良好，继续保持当前操作</div>
             </div>
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">🧪 实验方案指标</div>
+            <div class="scheme-metrics" id="schemeMetrics"></div>
           </div>
         </div>
       </section>
@@ -320,6 +389,6 @@
     </footer>
   </div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

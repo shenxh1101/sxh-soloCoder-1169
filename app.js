@@ -61,6 +61,34 @@ class AquaponicsSystem {
     this.lastAlertTime = {};
     this.nitrosomonas = 5e7;
     this.nitrobacter = 5e7;
+    this.autoCare = {
+      waterChange: true,
+      aeration: true,
+      pauseFeed: false,
+      replant: true
+    };
+    this.autoCareStats = {
+      waterChangeCount: 0,
+      aerationCount: 0,
+      pauseFeedCount: 0,
+      replantCount: 0
+    };
+    this.lastAutoCareTime = {
+      waterChange: 0,
+      aeration: 0,
+      pauseFeed: 0
+    };
+    this.feedPaused = false;
+    this.harvestStats = {
+      totalHarvests: 0,
+      totalYieldKg: 0,
+      bySpecies: {}
+    };
+    this.harvestLog = [];
+    this.experiments = [];
+    this.bedSlots = 9;
+    this.bedPage = 0;
+    this.bedExpanded = false;
   }
 
   tick(dt) {
@@ -70,7 +98,36 @@ class AquaponicsSystem {
     this._updatePlants(dt);
     this._updateHealthScore();
     this._checkAlerts();
+    this._runAutoCare(dt);
     this._recordHistory();
+  }
+
+  _runAutoCare(dt) {
+    const now = this.simulationTime;
+    const cooldown = 300;
+
+    if (this.autoCare.waterChange && this.ammonia >= 2 && now - this.lastAutoCareTime.waterChange > cooldown) {
+      this.changeWater(30);
+      this.autoCareStats.waterChangeCount++;
+      this.lastAutoCareTime.waterChange = now;
+    }
+
+    if (this.autoCare.aeration && this.dissolvedOxygen <= 5 && now - this.lastAutoCareTime.aeration > 60) {
+      this.addAeration();
+      this.autoCareStats.aerationCount++;
+      this.lastAutoCareTime.aeration = now;
+    }
+
+    if (this.autoCare.pauseFeed && now - this.lastAutoCareTime.pauseFeed > cooldown) {
+      const inDanger = this.ammonia >= 2 || this.nitrite >= 0.5 || this.dissolvedOxygen <= 4;
+      if (inDanger && !this.feedPaused) {
+        this.feedPaused = true;
+        this.autoCareStats.pauseFeedCount++;
+        this.lastAutoCareTime.pauseFeed = now;
+      } else if (!inDanger && this.feedPaused) {
+        this.feedPaused = false;
+      }
+    }
   }
 
   _updateWaterChemistry(dt) {
@@ -274,6 +331,7 @@ class AquaponicsSystem {
   }
 
   feedFish() {
+    if (this.feedPaused) return;
     for (const fish of this.fishes) {
       fish.health = Math.min(100, fish.health + 2);
       this.ammonia += 0.015;
@@ -369,20 +427,35 @@ class AquaponicsSystem {
   exportCSV() {
     const full = this.getFullHistory();
     let data = full;
-    if (full.length > 10000) {
-      const step = Math.ceil(full.length / 10000);
-      data = full.filter((_, i) => i % step === 0);
+    const maxRows = 20000;
+    if (full.length > maxRows) {
+      const sampled = [];
+      sampled.push(full[0]);
+      const step = (full.length - 2) / (maxRows - 2);
+      for (let i = 1; i < maxRows - 1; i++) {
+        const idx = Math.floor(i * step) + 1;
+        if (idx < full.length - 1) sampled.push(full[idx]);
+      }
+      sampled.push(full[full.length - 1]);
+      data = sampled;
     }
-    const fmt = t => {
+    const fmtTime = t => {
       const d = Math.floor(t / 86400);
       const h = Math.floor((t % 86400) / 3600);
       const m = Math.floor((t % 3600) / 60);
       const s = Math.floor(t % 60);
       return `${d}天${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
     };
-    let csv = '\uFEFF时间,模拟秒数,氨氮(mg/L),亚硝酸盐(mg/L),硝酸盐(mg/L),pH值,温度(°C),溶解氧(mg/L),健康评分\n';
+    const fmtISO = t => {
+      const d = new Date(2025, 0, 1);
+      d.setSeconds(d.getSeconds() + t);
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    };
+    let csv = '\uFEFF运行时间(天),运行秒数,ISO时间戳,氨氮(mg/L),亚硝酸盐(mg/L),硝酸盐(mg/L),pH值,温度(°C),溶解氧(mg/L),健康评分\n';
     for (const p of data) {
-      csv += `${fmt(p.time)},${p.time.toFixed(0)},${p.ammonia.toFixed(4)},${p.nitrite.toFixed(4)},${p.nitrate.toFixed(2)},${p.ph.toFixed(3)},${p.temperature.toFixed(2)},${p.dissolvedOxygen.toFixed(3)},${p.healthScore.toFixed(1)}\n`;
+      const days = (p.time / 86400).toFixed(4);
+      csv += `${days},${p.time.toFixed(0)},${fmtISO(p.time)},${p.ammonia.toFixed(4)},${p.nitrite.toFixed(4)},${p.nitrate.toFixed(2)},${p.ph.toFixed(3)},${p.temperature.toFixed(2)},${p.dissolvedOxygen.toFixed(3)},${p.healthScore.toFixed(1)}\n`;
     }
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -395,6 +468,185 @@ class AquaponicsSystem {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     return data.length;
+  }
+
+  harvestPlant(plantId) {
+    const idx = this.plants.findIndex(p => p.id === plantId);
+    if (idx < 0) return null;
+    const plant = this.plants[idx];
+    if (!plant.isMature) return null;
+    const cfg = CONFIG.PLANT_SPECIES[plant.species];
+    const yieldKg = cfg.daysToMature <= 30 ? 0.2 + Math.random() * 0.15
+      : cfg.daysToMature <= 50 ? 0.3 + Math.random() * 0.2
+      : 0.5 + Math.random() * 0.5;
+    const record = {
+      id: Date.now() + Math.random(),
+      time: this.simulationTime,
+      species: plant.species,
+      speciesName: cfg.name,
+      yieldKg: parseFloat(yieldKg.toFixed(2)),
+      health: plant.health
+    };
+    this.harvestStats.totalHarvests++;
+    this.harvestStats.totalYieldKg += yieldKg;
+    if (!this.harvestStats.bySpecies[plant.species]) {
+      this.harvestStats.bySpecies[plant.species] = { count: 0, yieldKg: 0 };
+    }
+    this.harvestStats.bySpecies[plant.species].count++;
+    this.harvestStats.bySpecies[plant.species].yieldKg += yieldKg;
+    this.harvestLog.unshift(record);
+    this.harvestLog = this.harvestLog.slice(0, 50);
+    this.plants.splice(idx, 1);
+    if (this.autoCare.replant) {
+      this.addPlant(plant.species);
+      this.autoCareStats.replantCount++;
+    }
+    return record;
+  }
+
+  harvestAllMature() {
+    const mature = this.plants.filter(p => p.isMature).map(p => p.id);
+    const results = [];
+    for (const id of mature) {
+      const r = this.harvestPlant(id);
+      if (r) results.push(r);
+    }
+    return results;
+  }
+
+  saveExperiment(name) {
+    const exp = {
+      id: Date.now() + Math.random(),
+      name: name || `方案 ${this.experiments.length + 1}`,
+      createdAt: this.simulationTime,
+      createdAtLabel: this._formatTime(this.simulationTime),
+      config: {
+        ph: this.ph,
+        temperature: this.temperature,
+        fishes: this.fishes.map(f => ({ species: f.species, count: 1 })),
+        plants: this.plants.map(p => ({ species: p.species, count: 1 })),
+        autoCare: { ...this.autoCare }
+      },
+      snapshot: {
+        simulationTime: this.simulationTime,
+        healthScore: this.healthScore,
+        avgHealthScore: this.getAverageHealthScore(),
+        totalWarnings: this.totalWarnings,
+        totalDangers: this.totalDangers,
+        harvestStats: JSON.parse(JSON.stringify(this.harvestStats)),
+        fishCount: this.fishes.length,
+        plantCount: this.plants.length,
+        harvestableCount: this.getHarvestableCount()
+      },
+      metrics: this.getSchemeMetrics()
+    };
+    const fishCount = {};
+    for (const f of this.fishes) fishCount[f.species] = (fishCount[f.species] || 0) + 1;
+    exp.config.fishSummary = Object.entries(fishCount).map(([k, v]) =>
+      `${CONFIG.FISH_SPECIES[k].name}×${v}`).join('、') || '无';
+    const plantCount = {};
+    for (const p of this.plants) plantCount[p.species] = (plantCount[p.species] || 0) + 1;
+    exp.config.plantSummary = Object.entries(plantCount).map(([k, v]) =>
+      `${CONFIG.PLANT_SPECIES[k].name}×${v}`).join('、') || '无';
+    this.experiments.push(exp);
+    return exp;
+  }
+
+  duplicateExperiment(id) {
+    const exp = this.experiments.find(e => e.id === id);
+    if (!exp) return null;
+    const copy = JSON.parse(JSON.stringify(exp));
+    copy.id = Date.now() + Math.random();
+    copy.name = exp.name + ' (副本)';
+    copy.createdAt = this.simulationTime;
+    copy.createdAtLabel = this._formatTime(this.simulationTime);
+    copy.snapshot = {
+      simulationTime: this.simulationTime,
+      healthScore: this.healthScore,
+      avgHealthScore: this.getAverageHealthScore(),
+      totalWarnings: this.totalWarnings,
+      totalDangers: this.totalDangers,
+      harvestStats: JSON.parse(JSON.stringify(this.harvestStats)),
+      fishCount: this.fishes.length,
+      plantCount: this.plants.length,
+      harvestableCount: this.getHarvestableCount()
+    };
+    copy.metrics = this.getSchemeMetrics();
+    this.experiments.push(copy);
+    return copy;
+  }
+
+  loadExperiment(id) {
+    const exp = this.experiments.find(e => e.id === id);
+    if (!exp) return false;
+    this.ph = exp.config.ph;
+    this.temperature = exp.config.temperature;
+    this.autoCare = { ...exp.config.autoCare };
+    this.fishes = [];
+    for (const f of exp.config.fishes) this.addFish(f.species);
+    this.plants = [];
+    for (const p of exp.config.plants) this.addPlant(p.species);
+    return true;
+  }
+
+  deleteExperiment(id) {
+    const idx = this.experiments.findIndex(e => e.id === id);
+    if (idx >= 0) this.experiments.splice(idx, 1);
+    return idx >= 0;
+  }
+
+  getSchemeMetrics() {
+    return {
+      avgHealthScore: this.getAverageHealthScore(),
+      currentHealthScore: this.healthScore,
+      totalWarnings: this.totalWarnings,
+      totalDangers: this.totalDangers,
+      totalHarvests: this.harvestStats.totalHarvests,
+      totalYieldKg: this.harvestStats.totalYieldKg,
+      stability: Math.max(0, 100 - this.totalDangers * 5 - this.totalWarnings * 2),
+      runTime: this.simulationTime
+    };
+  }
+
+  compareExperiments(ids) {
+    const exps = ids ? this.experiments.filter(e => ids.includes(e.id)) : this.experiments;
+    if (exps.length < 2) return null;
+    return exps.map(e => ({
+      id: e.id,
+      name: e.name,
+      createdAtLabel: e.createdAtLabel,
+      avgHealthScore: e.snapshot.avgHealthScore,
+      totalWarnings: e.snapshot.totalWarnings,
+      totalDangers: e.snapshot.totalDangers,
+      totalHarvests: e.snapshot.harvestStats.totalHarvests,
+      totalYieldKg: e.snapshot.harvestStats.totalYieldKg,
+      fishCount: e.snapshot.fishCount,
+      plantCount: e.snapshot.plantCount,
+      stability: Math.max(0, 100 - e.snapshot.totalDangers * 5 - e.snapshot.totalWarnings * 2)
+    }));
+  }
+
+  _formatTime(t) {
+    const d = Math.floor(t / 86400);
+    const h = Math.floor((t % 86400) / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    if (d > 0) return `${d}天${h}h${m}m`;
+    if (h > 0) return `${h}h${m}m`;
+    return `${m}分钟`;
+  }
+
+  setBedExpanded(expanded) {
+    this.bedExpanded = expanded;
+    this.bedSlots = expanded ? 16 : 9;
+  }
+
+  getBedPageCount() {
+    return Math.max(1, Math.ceil(this.plants.length / this.bedSlots));
+  }
+
+  getCurrentPagePlants() {
+    const start = this.bedPage * this.bedSlots;
+    return this.plants.slice(start, start + this.bedSlots);
   }
 }
 
@@ -639,6 +891,21 @@ class UIManager {
     this.fishList = document.getElementById('fishList');
     this.plantList = document.getElementById('plantList');
     this.alertsList = document.getElementById('alertsList');
+    this.totalHarvests = document.getElementById('totalHarvests');
+    this.totalYield = document.getElementById('totalYield');
+    this.harvestLog = document.getElementById('harvestLog');
+    this.autoWaterCount = document.getElementById('autoWaterCount');
+    this.autoAerationCount = document.getElementById('autoAerationCount');
+    this.pauseFeedCount = document.getElementById('pauseFeedCount');
+    this.autoReplantCount = document.getElementById('autoReplantCount');
+    this.experimentList = document.getElementById('experimentList');
+    this.experimentCompare = document.getElementById('experimentCompare');
+    this.compareTable = document.getElementById('compareTable');
+    this.schemeMetrics = document.getElementById('schemeMetrics');
+    this.bedPrevPage = document.getElementById('bedPrevPage');
+    this.bedNextPage = document.getElementById('bedNextPage');
+    this.bedPageInfo = document.getElementById('bedPageInfo');
+    this.bedExpandBtn = document.getElementById('bedExpandBtn');
     this._bindEvents();
     if (this.healthRing) {
       this.healthRing.style.strokeDasharray = '314';
@@ -768,6 +1035,60 @@ class UIManager {
       this.chart.hoverIndex = -1;
       this.tooltip.style.display = 'none';
     });
+
+    document.getElementById('autoWaterChange').addEventListener('change', (e) => {
+      this.system.autoCare.waterChange = e.target.checked;
+    });
+    document.getElementById('autoAeration').addEventListener('change', (e) => {
+      this.system.autoCare.aeration = e.target.checked;
+    });
+    document.getElementById('autoPauseFeed').addEventListener('change', (e) => {
+      this.system.autoCare.pauseFeed = e.target.checked;
+    });
+    document.getElementById('autoReplant').addEventListener('change', (e) => {
+      this.system.autoCare.replant = e.target.checked;
+    });
+
+    document.getElementById('btnSaveExperiment').addEventListener('click', () => {
+      let name = null;
+      try { name = prompt('请输入方案名称：', `方案 ${this.system.experiments.length + 1}`); }
+      catch (e) { name = `方案 ${this.system.experiments.length + 1}`; }
+      if (name === null || name === '') name = `方案 ${this.system.experiments.length + 1}`;
+      this.system.saveExperiment(name);
+      this._updateExperiments();
+      this._flash('方案已保存');
+    });
+
+    document.getElementById('btnCompareExperiments').addEventListener('click', () => {
+      this._renderCompare();
+    });
+
+    if (this.bedPrevPage) {
+      this.bedPrevPage.addEventListener('click', () => {
+        if (this.system.bedPage > 0) {
+          this.system.bedPage--;
+          this._updateBedPagination();
+        }
+      });
+    }
+    if (this.bedNextPage) {
+      this.bedNextPage.addEventListener('click', () => {
+        if (this.system.bedPage < this.system.getBedPageCount() - 1) {
+          this.system.bedPage++;
+          this._updateBedPagination();
+        }
+      });
+    }
+    if (this.bedExpandBtn) {
+      this.bedExpandBtn.addEventListener('click', () => {
+        const expanded = !this.system.bedExpanded;
+        this.system.setBedExpanded(expanded);
+        this.system.bedPage = 0;
+        this.plantsContainer.classList.toggle('expanded', expanded);
+        this.bedExpandBtn.textContent = expanded ? '◀ 收起' : '➕扩展';
+        this._updateBedPagination();
+      });
+    }
   }
 
   _showTooltip(point, cx, cy, container) {
@@ -894,26 +1215,40 @@ class UIManager {
       list.innerHTML = '<div class="empty-state">暂无植物，点击上方添加</div>';
       return;
     }
+    const harvestable = this.system.plants.filter(p => p.isMature);
+    if (harvestable.length > 1) {
+      const btn = document.createElement('div');
+      btn.style.cssText = 'padding:6px 10px;margin-bottom:8px;background:rgba(241,196,15,0.1);border:1px solid rgba(241,196,15,0.3);border-radius:6px;text-align:center;cursor:pointer;font-size:11px;color:var(--accent-yellow);font-weight:600;';
+      btn.textContent = `🌟 一键采收全部 (${harvestable.length}株)`;
+      btn.addEventListener('click', () => {
+        const results = this.system.harvestAllMature();
+        this._flash(`已采收 ${results.length} 株植物`);
+      });
+      list.appendChild(btn);
+    }
     for (const plant of this.system.plants) {
       const cfg = CONFIG.PLANT_SPECIES[plant.species];
       const hc = plant.health >= 80 ? 'good' : plant.health >= 50 ? 'medium' : 'poor';
       const div = document.createElement('div');
       div.className = 'organism-item' + (plant.isMature ? ' harvestable' : '');
-      div.innerHTML = `<div class="organism-header"><span class="organism-emoji">${cfg.emoji}</span><span class="organism-name">${cfg.name}${plant.isMature ? '<span class="harvest-badge">🌟 可收获</span>' : ''}</span><button class="organism-remove" data-plant="${plant.id}">✕</button></div><div class="organism-stats"><div><span>健康</span><span class="${hc}">${plant.health.toFixed(0)}%</span></div><div><span>生长</span><span>${plant.growth.toFixed(0)}%</span></div><div><span>成熟</span><span>${plant.isMature ? '是' : cfg.daysToMature + '天'}</span></div></div>`;
+      div.innerHTML = `<div class="organism-header"><span class="organism-emoji">${cfg.emoji}</span><span class="organism-name">${cfg.name}${plant.isMature ? '<span class="harvest-badge">🌟 可收获</span>' : ''}</span><button class="organism-remove" data-plant="${plant.id}">✕</button></div><div class="organism-stats"><div><span>健康</span><span class="${hc}">${plant.health.toFixed(0)}%</span></div><div><span>生长</span><span>${plant.growth.toFixed(0)}%</span></div><div><span>成熟</span><span>${plant.isMature ? '是' : cfg.daysToMature + '天'}</span></div></div>${plant.isMature ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(241,196,15,0.2);display:flex;justify-content:space-between;align-items:center;"><span style="font-size:10px;color:var(--accent-yellow);">✨ 已成熟，可以采收</span><button class="harvest-btn" data-harvest="${plant.id}">采收</button></div>` : ''}`;
       list.appendChild(div);
     }
     list.querySelectorAll('[data-plant]').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); this.system.removePlant(parseFloat(btn.dataset.plant)); });
+    });
+    list.querySelectorAll('[data-harvest]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = this.system.harvestPlant(parseFloat(btn.dataset.harvest));
+        if (r) this._flash(`采收 ${r.speciesName} ${r.yieldKg}kg`);
+      });
     });
   }
 
   _updateVisualOrganisms() {
     const fishesContainer = this.fishesContainer;
     const plantsContainer = this.plantsContainer;
-    const tank = document.getElementById('fishTank');
-    const bed = document.querySelector('.grow-bed');
-    const tankRect = tank ? tank.getBoundingClientRect() : { width: 200, height: 150 };
-    const bedRect = bed ? bed.getBoundingClientRect() : { width: 200, height: 100 };
 
     fishesContainer.innerHTML = '';
     for (const fish of this.system.fishes) {
@@ -934,23 +1269,44 @@ class UIManager {
       fishesContainer.appendChild(el);
     }
 
+    this._updateBedPagination();
     plantsContainer.innerHTML = '';
-    const slots = 9;
+    const slots = this.system.bedSlots;
+    const cols = this.system.bedExpanded ? 4 : 3;
+    const pagePlants = this.system.getCurrentPagePlants();
+
     for (let i = 0; i < slots; i++) {
       const slot = document.createElement('div');
       slot.className = 'plant-slot';
-      slot.style.left = ((i % 3) * 33 + 5) + '%';
-      slot.style.top = (Math.floor(i / 3) * 33 + 10) + '%';
       plantsContainer.appendChild(slot);
     }
-    for (let i = 0; i < this.system.plants.length && i < slots; i++) {
-      const plant = this.system.plants[i];
+
+    for (let i = 0; i < pagePlants.length; i++) {
+      const plant = pagePlants[i];
       const cfg = CONFIG.PLANT_SPECIES[plant.species];
       const slot = plantsContainer.children[i];
       if (slot) {
-        slot.innerHTML = `<span class="plant-icon${plant.isMature ? ' harvestable' : ''}" style="font-size:${18 + plant.growth / 8}px;opacity:${0.5 + plant.health / 200}">${cfg.emoji}${plant.isMature ? '<span class="harvest-sparkle">✨</span>' : ''}</span>`;
+        slot.className = 'plant-slot has-plant' + (plant.isMature ? ' harvestable' : '');
+        slot.innerHTML = `<span style="font-size:${18 + plant.growth / 8}px;opacity:${0.5 + plant.health / 200};${plant.isMature ? 'filter:drop-shadow(0 0 8px #f1c40f);' : ''}">${cfg.emoji}${plant.isMature ? '<span class="harvest-icon">🌟</span>' : ''}</span><div class="plant-growth-bar"><div class="plant-growth-fill" style="width:${plant.growth}%"></div></div>`;
+        if (plant.isMature) {
+          slot.style.cursor = 'pointer';
+          slot.title = '点击采收';
+          slot.addEventListener('click', () => {
+            const r = this.system.harvestPlant(plant.id);
+            if (r) this._flash(`采收 ${r.speciesName} ${r.yieldKg}kg`);
+          });
+        }
       }
     }
+  }
+
+  _updateBedPagination() {
+    if (!this.bedPageInfo) return;
+    const total = this.system.getBedPageCount();
+    this.system.bedPage = Math.min(this.system.bedPage, total - 1);
+    this.bedPageInfo.textContent = `${this.system.bedPage + 1}/${total}`;
+    if (this.bedPrevPage) this.bedPrevPage.disabled = this.system.bedPage <= 0;
+    if (this.bedNextPage) this.bedNextPage.disabled = this.system.bedPage >= total - 1;
   }
 
   _updateAlerts() {
@@ -1002,6 +1358,27 @@ class UIManager {
     this.plantAvgHealth.textContent = s.getAveragePlantHealth().toFixed(1) + '%';
     this.plantHarvestable.textContent = s.getHarvestableCount();
     this.plantNitrateRate.textContent = (s.getTotalNitrateUptake() * 3600).toFixed(2);
+    if (this.totalHarvests) this.totalHarvests.textContent = s.harvestStats.totalHarvests;
+    if (this.totalYield) this.totalYield.textContent = s.harvestStats.totalYieldKg.toFixed(2);
+
+    if (this.harvestLog) {
+      this.harvestLog.innerHTML = '';
+      if (s.harvestLog.length === 0) {
+        this.harvestLog.innerHTML = '<div style="font-size:10px;color:#64748b;padding:4px 0">暂无采收记录</div>';
+      } else {
+        for (const h of s.harvestLog.slice(0, 5)) {
+          const div = document.createElement('div');
+          div.className = 'harvest-log-item';
+          div.textContent = `${fmtTime(h.time)} - ${h.speciesName} ${h.yieldKg}kg (健康${h.health.toFixed(0)}%)`;
+          this.harvestLog.appendChild(div);
+        }
+      }
+    }
+
+    if (this.autoWaterCount) this.autoWaterCount.textContent = s.autoCareStats.waterChangeCount;
+    if (this.autoAerationCount) this.autoAerationCount.textContent = s.autoCareStats.aerationCount;
+    if (this.pauseFeedCount) this.pauseFeedCount.textContent = s.autoCareStats.pauseFeedCount;
+    if (this.autoReplantCount) this.autoReplantCount.textContent = s.autoCareStats.replantCount;
 
     this.plantProgressList.innerHTML = '';
     if (s.plants.length === 0) {
@@ -1057,6 +1434,116 @@ class UIManager {
       div.textContent = `${icon} ${sug.text}`;
       this.suggestionList.appendChild(div);
     }
+
+    if (this.schemeMetrics) {
+      const m = s.getSchemeMetrics();
+      this.schemeMetrics.innerHTML = `
+        <div class="scheme-metric"><span class="scheme-metric-label">当前健康分</span><span class="scheme-metric-value">${m.currentHealthScore.toFixed(1)}</span></div>
+        <div class="scheme-metric"><span class="scheme-metric-label">平均健康分</span><span class="scheme-metric-value">${m.avgHealthScore.toFixed(1)}</span></div>
+        <div class="scheme-metric"><span class="scheme-metric-label">系统稳定性</span><span class="scheme-metric-value">${m.stability.toFixed(0)}%</span></div>
+        <div class="scheme-metric"><span class="scheme-metric-label">累计产量</span><span class="scheme-metric-value">${m.totalYieldKg.toFixed(2)}kg</span></div>
+      `;
+    }
+
+    this._updateExperiments();
+  }
+
+  _updateExperiments() {
+    if (!this.experimentList) return;
+    this.experimentList.innerHTML = '';
+    if (this.system.experiments.length === 0) {
+      this.experimentList.innerHTML = '<div style="font-size:10px;color:#64748b;padding:8px 0;text-align:center;">暂无保存方案，点击"保存方案"按钮</div>';
+      return;
+    }
+    for (const exp of this.system.experiments) {
+      const card = document.createElement('div');
+      card.className = 'experiment-card';
+      const cfg = exp.config;
+      const fishNames = cfg.fishes.map(f => CONFIG.FISH_SPECIES[f.species].emoji + CONFIG.FISH_SPECIES[f.species].name).join('、') || '无';
+      const plantNames = cfg.plants.map(p => CONFIG.PLANT_SPECIES[p.species].emoji + CONFIG.PLANT_SPECIES[p.species].name).filter((v, i, a) => a.indexOf(v) === i).join('、') || '无';
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:6px;">
+          <div class="experiment-name">📋 ${exp.name}</div>
+          <div style="display:flex;gap:4px;">
+            <button class="mini-btn" data-load="${exp.id}" title="加载">📥</button>
+            <button class="mini-btn" data-dup="${exp.id}" title="复制">📋</button>
+            <button class="mini-btn" data-del="${exp.id}" title="删除">🗑️</button>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#94a3b8;line-height:1.6;">
+          <div>🐟 ${fishNames} (${cfg.fishes.length}条)</div>
+          <div>🌿 ${plantNames} (${cfg.plants.length}株)</div>
+          <div>🌡️ ${cfg.temperature.toFixed(1)}°C | pH ${cfg.ph.toFixed(2)} | 自动养护: ${Object.entries(cfg.autoCare).filter(([k,v]) => v).map(([k]) => {
+            const map = { waterChange: '换水', aeration: '增氧', pauseFeed: '停喂', replant: '补种' };
+            return map[k] || k;
+          }).join('、') || '无'}</div>
+          <div style="color:#0ea5e9;margin-top:4px;">稳定性: ${exp.metrics.stability.toFixed(0)}% | 产量: ${exp.metrics.totalYieldKg.toFixed(2)}kg | 健康分: ${exp.metrics.avgHealthScore.toFixed(1)}</div>
+        </div>
+      `;
+      this.experimentList.appendChild(card);
+    }
+    this.experimentList.querySelectorAll('[data-load]').forEach(b => {
+      b.addEventListener('click', () => {
+        let ok = true;
+        try { ok = confirm('加载此方案将重置当前模拟，是否继续？'); } catch (e) { ok = true; }
+        if (ok) {
+          this.system.loadExperiment(parseFloat(b.dataset.load));
+          this.system.bedPage = 0;
+          this._flash('方案已加载');
+        }
+      });
+    });
+    this.experimentList.querySelectorAll('[data-dup]').forEach(b => {
+      b.addEventListener('click', () => {
+        this.system.duplicateExperiment(parseFloat(b.dataset.dup));
+        this._updateExperiments();
+        this._flash('方案已复制');
+      });
+    });
+    this.experimentList.querySelectorAll('[data-del]').forEach(b => {
+      b.addEventListener('click', () => {
+        let ok = true;
+        try { ok = confirm('确定要删除此方案吗？'); } catch (e) { ok = true; }
+        if (ok) {
+          this.system.deleteExperiment(parseFloat(b.dataset.del));
+          this._updateExperiments();
+        }
+      });
+    });
+  }
+
+  _renderCompare() {
+    if (!this.experimentCompare || !this.compareTable) return;
+    const exps = this.system.experiments;
+    if (exps.length < 2) {
+      this.compareTable.innerHTML = `<div style="padding:16px;text-align:center;color:#94a3b8;font-size:12px;">至少需要 2 个方案才能对比，当前有 ${exps.length} 个</div>`;
+      this.experimentCompare.style.display = 'block';
+      return;
+    }
+    const metrics = [
+      { key: 'stability', label: '系统稳定性', unit: '%' },
+      { key: 'avgHealthScore', label: '平均健康分', unit: '' },
+      { key: 'currentHealthScore', label: '当前健康分', unit: '' },
+      { key: 'totalYieldKg', label: '累计产量', unit: 'kg' },
+      { key: 'totalHarvests', label: '收获次数', unit: '次' },
+      { key: 'totalWarnings', label: '预警次数', unit: '次', lower: true },
+      { key: 'totalDangers', label: '危险次数', unit: '次', lower: true },
+    ];
+    let html = '<div class="compare-row compare-header"><div class="compare-cell">指标</div>';
+    for (const e of exps) html += `<div class="compare-cell">${e.name}</div>`;
+    html += '</div>';
+    for (const m of metrics) {
+      html += `<div class="compare-row"><div class="compare-cell compare-label">${m.label}</div>`;
+      const values = exps.map(e => e.metrics[m.key]);
+      const best = m.lower ? Math.min(...values) : Math.max(...values);
+      for (let i = 0; i < exps.length; i++) {
+        const isBest = values[i] === best;
+        html += `<div class="compare-cell${isBest ? ' best' : ''}">${values[i].toFixed(1)}${m.unit}</div>`;
+      }
+      html += '</div>';
+    }
+    this.compareTable.innerHTML = html;
+    this.experimentCompare.style.display = 'block';
   }
 }
 
