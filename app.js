@@ -1,969 +1,1099 @@
-'use strict';
-
 const CONFIG = {
   FISH_SPECIES: {
-    tilapia: {
-      name: '罗非鱼',
-      emoji: '🐟',
-      ammoniaProduction: 0.008,
-      growthRate: 0.05,
-      tempMin: 24, tempMax: 30,
-      phMin: 6.5, phMax: 8.5,
-      baseSize: 5
-    },
-    koi: {
-      name: '锦鲤',
-      emoji: '🐠',
-      ammoniaProduction: 0.005,
-      growthRate: 0.03,
-      tempMin: 18, tempMax: 26,
-      phMin: 7.0, phMax: 8.5,
-      baseSize: 8
-    },
-    goldfish: {
-      name: '金鱼',
-      emoji: '🐡',
-      ammoniaProduction: 0.003,
-      growthRate: 0.02,
-      tempMin: 16, tempMax: 24,
-      phMin: 6.5, phMax: 8.0,
-      baseSize: 3
-    }
+    tilapia: { name: '罗非鱼', emoji: '🐟', ammoniaProduction: 0.008, growthRate: 0.05,
+      tempMin: 24, tempMax: 30, phMin: 6.5, phMax: 8.5, baseSize: 5 },
+    koi: { name: '锦鲤', emoji: '🐠', ammoniaProduction: 0.005, growthRate: 0.03,
+      tempMin: 18, tempMax: 26, phMin: 7, phMax: 8.5, baseSize: 8 },
+    goldfish: { name: '金鱼', emoji: '🐡', ammoniaProduction: 0.003, growthRate: 0.02,
+      tempMin: 16, tempMax: 24, phMin: 6.5, phMax: 8, baseSize: 3 }
   },
   PLANT_SPECIES: {
-    lettuce: {
-      name: '生菜',
-      emoji: '🥬',
-      nitrateUptake: 0.015,
-      growthRate: 0.08,
-      tempMin: 18, tempMax: 26,
-      phMin: 6.0, phMax: 7.0,
-      daysToMature: 30
-    },
-    mint: {
-      name: '薄荷',
-      emoji: '🌿',
-      nitrateUptake: 0.008,
-      growthRate: 0.05,
-      tempMin: 20, tempMax: 28,
-      phMin: 6.5, phMax: 7.5,
-      daysToMature: 45
-    },
-    tomato: {
-      name: '番茄',
-      emoji: '🍅',
-      nitrateUptake: 0.025,
-      growthRate: 0.03,
-      tempMin: 22, tempMax: 28,
-      phMin: 6.0, phMax: 6.8,
-      daysToMature: 80
-    }
+    lettuce: { name: '生菜', emoji: '🥬', nitrateUptake: 0.02, growthRate: 3.33,
+      tempMin: 18, tempMax: 26, phMin: 6, phMax: 7, daysToMature: 30 },
+    mint: { name: '薄荷', emoji: '🌿', nitrateUptake: 0.01, growthRate: 2.22,
+      tempMin: 20, tempMax: 28, phMin: 6.5, phMax: 7.5, daysToMature: 45 },
+    tomato: { name: '番茄', emoji: '🍅', nitrateUptake: 0.03, growthRate: 1.25,
+      tempMin: 22, tempMax: 28, phMin: 6, phMax: 6.8, daysToMature: 80 }
   },
   ALERT_THRESHOLDS: {
-    ammonia: { warn: 0.5, danger: 2.0, suggestion: '换水30%、减少喂食量、确保硝化系统正常运作' },
+    ammonia: { warn: 0.5, danger: 2, suggestion: '换水30%、减少喂食量、确保硝化系统正常运作' },
     nitrite: { warn: 0.1, danger: 0.5, suggestion: '换水20%、检查过滤系统、增加曝气' },
     nitrate: { warn: 100, danger: 150, suggestion: '增加更多植物、部分换水、减少鱼只密度' },
-    ph: { warnLow: 6.5, warnHigh: 7.8, dangerLow: 6.0, dangerHigh: 8.5, suggestion: '使用pH调节剂调整至6.8-7.2范围' },
-    temperature: { warnLow: 18, warnHigh: 30, dangerLow: 15, dangerHigh: 35, suggestion: '调节温控设备至22-28°C理想范围' },
-    dissolvedOxygen: { warn: 6.0, danger: 4.0, suggestion: '开启增氧泵、减少鱼只密度、降低水温' }
+    ph: { warnLow: 6.5, warnHigh: 7.8, dangerLow: 6, dangerHigh: 8.5,
+      suggestion: '使用pH调节剂调整至6.8-7.2范围' },
+    temperature: { warnLow: 18, warnHigh: 30, dangerLow: 15, dangerHigh: 35,
+      suggestion: '调节温控设备至22-28°C理想范围' },
+    dissolvedOxygen: { warn: 6, danger: 4, suggestion: '开启增氧泵、减少鱼只密度、降低水温' }
   },
-  MAX_HISTORY_POINTS: 600,
-  TICK_INTERVAL_MS: 100
+  MAX_FINE_HISTORY: 600,
+  MAX_AGG_HISTORY: 2000,
+  AGG_THRESHOLD: 900
 };
 
 class AquaponicsSystem {
   constructor() {
-    this.time = 0;
-    this.speed = 1;
-    this.paused = false;
-    this.water = {
-      volume: 500,
-      ammonia: 0.1,
-      nitrite: 0.02,
-      nitrate: 15,
-      ph: 7.0,
-      temperature: 25,
-      dissolvedOxygen: 7.5
-    };
+    this.simulationTime = 0;
+    this.waterVolume = 500;
+    this.ammonia = 0.1;
+    this.nitrite = 0.05;
+    this.nitrate = 10;
+    this.ph = 7;
+    this.temperature = 24;
+    this.dissolvedOxygen = 8;
     this.fishes = [];
     this.plants = [];
     this.alerts = [];
-    this.history = [];
     this.healthScore = 100;
-    this._lastAlertCheck = {};
-    this._feedingCooldown = 0;
+    this.fineHistory = [];
+    this.aggHistory = [];
+    this.aggWindowCounter = 0;
+    this.aggWindow = {
+      sum: { ammonia: 0, nitrite: 0, nitrate: 0, ph: 0, temperature: 0, dissolvedOxygen: 0, healthScore: 0 },
+      count: 0
+    };
+    this.alertStats = {
+      warning: { ammonia: 0, nitrite: 0, nitrate: 0, ph: 0, temperature: 0, dissolvedOxygen: 0 },
+      danger: { ammonia: 0, nitrite: 0, nitrate: 0, ph: 0, temperature: 0, dissolvedOxygen: 0 }
+    };
+    this.healthScoreHistory = [];
+    this.totalWarnings = 0;
+    this.totalDangers = 0;
+    this.lastAlertTime = {};
+    this.nitrosomonas = 5e7;
+    this.nitrobacter = 5e7;
   }
 
-  tick(deltaSeconds) {
-    if (this.paused) return;
-    const dt = deltaSeconds * this.speed;
-    this.time += dt;
-
+  tick(dt) {
+    this.simulationTime += dt;
     this._updateWaterChemistry(dt);
     this._updateFishes(dt);
     this._updatePlants(dt);
     this._updateHealthScore();
     this._checkAlerts();
     this._recordHistory();
-
-    if (this._feedingCooldown > 0) {
-      this._feedingCooldown = Math.max(0, this._feedingCooldown - dt);
-    }
   }
 
   _updateWaterChemistry(dt) {
-    const daysFactor = dt / 86400;
-    const hoursFactor = dt / 3600;
+    const totalAmmonia = this.fishes.reduce((s, f) =>
+      s + CONFIG.FISH_SPECIES[f.species].ammoniaProduction * f.size * (f.health / 100), 0);
+    this.ammonia += totalAmmonia * dt;
 
-    let ammoniaProduction = 0;
-    for (const fish of this.fishes) {
-      const species = CONFIG.FISH_SPECIES[fish.species];
-      ammoniaProduction += species.ammoniaProduction * (fish.activity / 100) * (fish.size / 10);
-    }
-    this.water.ammonia += ammoniaProduction * hoursFactor;
+    const tempFactor = this.temperature >= 20 && this.temperature <= 30
+      ? 1 - Math.abs(this.temperature - 25) * 0.05
+      : 0.3;
+    const phFactor = this.ph >= 6.5 && this.ph <= 8
+      ? 1 - Math.abs(this.ph - 7.2) * 0.1
+      : 0.3;
+    const doFactor = this.dissolvedOxygen >= 2
+      ? Math.min(this.dissolvedOxygen / 8, 1)
+      : 0.1;
+    const efficiencyFactor = tempFactor * phFactor * doFactor;
 
-    const tempFactor = Math.max(0.3, Math.min(1.5, (this.water.temperature - 15) / 15));
-    const phFactor = Math.max(0.3, Math.min(1.3, 1 - Math.abs(this.water.ph - 7.2) * 0.3));
+    const ammoniaToNitrite = Math.min(this.ammonia,
+      (this.nitrosomonas / 1e8) * 0.05 * efficiencyFactor * dt);
+    this.ammonia -= ammoniaToNitrite;
+    this.nitrite += ammoniaToNitrite * 0.8;
 
-    const nitrosomonasRate = 0.05 * tempFactor * phFactor;
-    const ammoniaToNitrite = Math.min(this.water.ammonia, this.water.ammonia * nitrosomonasRate * hoursFactor);
-    this.water.ammonia -= ammoniaToNitrite;
-    this.water.nitrite += ammoniaToNitrite * 0.8;
+    const nitriteToNitrate = Math.min(this.nitrite,
+      (this.nitrobacter / 1e8) * 0.06 * efficiencyFactor * dt);
+    this.nitrite -= nitriteToNitrate;
+    this.nitrate += nitriteToNitrate * 0.9;
 
-    const nitrobacterRate = 0.08 * tempFactor * phFactor;
-    const nitriteToNitrate = Math.min(this.water.nitrite, this.water.nitrite * nitrobacterRate * hoursFactor);
-    this.water.nitrite -= nitriteToNitrate;
-    this.water.nitrate += nitriteToNitrate * 0.9;
+    const totalNitrateUptake = this.plants.reduce((s, p) =>
+      s + CONFIG.PLANT_SPECIES[p.species].nitrateUptake * (1 + p.health / 100) *
+        (p.isMature ? 0.3 : 1), 0);
+    this.nitrate = Math.max(0, this.nitrate - totalNitrateUptake * dt);
 
-    let nitrateUptake = 0;
-    for (const plant of this.plants) {
-      const species = CONFIG.PLANT_SPECIES[plant.species];
-      const healthFactor = plant.health / 100;
-      const growthFactor = plant.growth < 100 ? 1 : 0.3;
-      nitrateUptake += species.nitrateUptake * healthFactor * growthFactor;
-    }
-    this.water.nitrate = Math.max(0, this.water.nitrate - nitrateUptake * hoursFactor);
+    const denitrate = Math.min(this.nitrate, this.nitrate * 0.0002 * dt);
+    this.nitrate -= denitrate;
 
-    this.water.nitrate = Math.max(0, this.water.nitrate - this.water.nitrate * 0.001 * hoursFactor);
+    if (this.ammonia > 0.1) this.nitrosomonas *= (1 + 0.001 * dt);
+    else this.nitrosomonas *= (1 - 0.0001 * dt);
+    this.nitrosomonas = Math.max(1e6, Math.min(this.nitrosomonas, 5e8));
 
-    const targetTemp = this._targetTemperature !== undefined ? this._targetTemperature : 25;
-    this.water.temperature += (targetTemp - this.water.temperature) * Math.min(1, hoursFactor * 0.5);
+    if (this.nitrite > 0.05) this.nitrobacter *= (1 + 0.001 * dt);
+    else this.nitrobacter *= (1 - 0.0001 * dt);
+    this.nitrobacter = Math.max(1e6, Math.min(this.nitrobacter, 5e8));
 
-    const targetPh = this._targetPh !== undefined ? this._targetPh : 7.0;
-    this.water.ph += (targetPh - this.water.ph) * Math.min(1, hoursFactor * 0.3);
-
-    this.water.dissolvedOxygen += (8.5 - this.water.dissolvedOxygen) * 0.005 * hoursFactor;
-    this.water.dissolvedOxygen -= this.fishes.length * 0.002 * hoursFactor;
-    const tempDoEffect = (this.water.temperature - 25) * 0.05;
-    this.water.dissolvedOxygen -= tempDoEffect * hoursFactor;
-    this.water.dissolvedOxygen = Math.max(0, Math.min(12, this.water.dissolvedOxygen));
-
-    if (this._oxygenBoost > 0) {
-      this.water.dissolvedOxygen = Math.min(12, this.water.dissolvedOxygen + this._oxygenBoost * hoursFactor);
-      this._oxygenBoost = Math.max(0, this._oxygenBoost - hoursFactor);
-    }
-
-    this.water.ammonia = Math.max(0, this.water.ammonia);
-    this.water.nitrite = Math.max(0, this.water.nitrite);
-    this.water.nitrate = Math.max(0, this.water.nitrate);
-    this.water.ph = Math.max(5, Math.min(9, this.water.ph));
+    this.dissolvedOxygen += (8.5 - this.dissolvedOxygen) * 0.0005 * dt;
+    this.dissolvedOxygen -= (this.fishes.length * 0.0002 + 0.0001) * dt;
+    this.dissolvedOxygen = Math.max(0, Math.min(15, this.dissolvedOxygen));
   }
 
   _updateFishes(dt) {
-    const daysFactor = dt / 86400;
     for (const fish of this.fishes) {
-      const species = CONFIG.FISH_SPECIES[fish.species];
-      fish.age += daysFactor;
-
-      const tempOk = this.water.temperature >= species.tempMin && this.water.temperature <= species.tempMax;
-      const phOk = this.water.ph >= species.phMin && this.water.ph <= species.phMax;
-      const ammoniaOk = this.water.ammonia < 0.5;
-      const nitriteOk = this.water.nitrite < 0.1;
-      const doOk = this.water.dissolvedOxygen > 5;
-
-      let healthDelta = 0;
-      if (tempOk) healthDelta += 0.5; else healthDelta -= 2;
-      if (phOk) healthDelta += 0.5; else healthDelta -= 1;
-      if (ammoniaOk) healthDelta += 1; else healthDelta -= 3;
-      if (nitriteOk) healthDelta += 1; else healthDelta -= 2;
-      if (doOk) healthDelta += 1; else healthDelta -= 2;
-
-      if (this._feedingCooldown > 86000) healthDelta += 2;
-
-      fish.health = Math.max(0, Math.min(100, fish.health + healthDelta * daysFactor));
-
-      fish.activity = Math.max(20, Math.min(100,
-        fish.health * 0.5 +
-        (tempOk ? 25 : 5) +
-        (doOk ? 25 : 0) +
-        (this._feedingCooldown > 86000 ? 10 : 0)
-      ));
-
-      if (fish.growth < 100 && fish.health > 50) {
-        fish.growth = Math.min(100, fish.growth + species.growthRate * daysFactor * (fish.health / 100));
-        fish.size = species.baseSize + (fish.growth / 100) * species.baseSize * 1.5;
-      }
+      fish.age += dt / 86400;
+      const cfg = CONFIG.FISH_SPECIES[fish.species];
+      fish.size = Math.min(cfg.baseSize * 3, fish.size + cfg.growthRate * dt / 86400);
+      let stress = 0;
+      if (this.ammonia > 0.5) stress += (this.ammonia - 0.5) * 10;
+      if (this.nitrite > 0.1) stress += (this.nitrite - 0.1) * 20;
+      if (this.nitrate > 100) stress += (this.nitrate - 100) * 0.1;
+      if (this.temperature < cfg.tempMin) stress += (cfg.tempMin - this.temperature) * 5;
+      if (this.temperature > cfg.tempMax) stress += (this.temperature - cfg.tempMax) * 5;
+      if (this.ph < cfg.phMin) stress += (cfg.phMin - this.ph) * 20;
+      if (this.ph > cfg.phMax) stress += (this.ph - cfg.phMax) * 20;
+      if (this.dissolvedOxygen < 4) stress += (4 - this.dissolvedOxygen) * 20;
+      fish.health = Math.max(0, Math.min(100, fish.health - stress * dt / 3600 + 0.002 * dt));
+      fish.activity = Math.max(0.2, Math.min(1, fish.health / 100 + Math.sin(Date.now() / 1000 + fish.id) * 0.1));
     }
   }
 
   _updatePlants(dt) {
-    const daysFactor = dt / 86400;
     for (const plant of this.plants) {
-      const species = CONFIG.PLANT_SPECIES[plant.species];
-      plant.age += daysFactor;
-
-      const tempOk = this.water.temperature >= species.tempMin && this.water.temperature <= species.tempMax;
-      const phOk = this.water.ph >= species.phMin && this.water.ph <= species.phMax;
-      const nitrateOk = this.water.nitrate > 10;
-
-      let healthDelta = 0;
-      if (tempOk) healthDelta += 1; else healthDelta -= 1.5;
-      if (phOk) healthDelta += 1; else healthDelta -= 1;
-      if (nitrateOk) healthDelta += 2; else healthDelta -= 1;
-
-      plant.health = Math.max(0, Math.min(100, plant.health + healthDelta * daysFactor));
-
-      if (plant.health > 40 && nitrateOk && tempOk) {
-        plant.growth = Math.min(100, plant.growth + species.growthRate * daysFactor * (plant.health / 100));
-      }
-
-      if (plant.growth < 20) plant.stage = 'seedling';
-      else if (plant.growth < 60) plant.stage = 'growing';
-      else if (plant.growth < 95) plant.stage = 'mature';
-      else plant.stage = 'harvestable';
+      plant.age += dt / 86400;
+      const cfg = CONFIG.PLANT_SPECIES[plant.species];
+      let envFactor = 1;
+      if (this.temperature < cfg.tempMin) envFactor *= 0.5;
+      else if (this.temperature > cfg.tempMax) envFactor *= 0.5;
+      if (this.ph < cfg.phMin) envFactor *= 0.6;
+      else if (this.ph > cfg.phMax) envFactor *= 0.6;
+      if (this.nitrate < 5) envFactor *= 0.3;
+      const actualGrowth = cfg.growthRate * envFactor * dt / 86400;
+      plant.growth = Math.min(100, plant.growth + actualGrowth);
+      plant.isMature = plant.growth >= 100;
+      let healthChange = 0;
+      if (this.nitrate < 3) healthChange -= 5 * dt / 3600;
+      else if (this.nitrate > 150) healthChange -= 2 * dt / 3600;
+      if (envFactor >= 0.9) healthChange += 0.5 * dt / 3600;
+      else if (envFactor < 0.5) healthChange -= 2 * dt / 3600;
+      plant.health = Math.max(0, Math.min(100, plant.health + healthChange));
     }
   }
 
   _updateHealthScore() {
-    const thresh = CONFIG.ALERT_THRESHOLDS;
-    const scoreParam = (value, warnMin, warnMax, idealMin, idealMax) => {
-      if (value >= idealMin && value <= idealMax) return 100;
-      if (value >= warnMin && value <= warnMax) return 70;
-      if (value < warnMin) return Math.max(0, 100 - Math.abs(value - warnMin) * 15);
-      return Math.max(0, 100 - Math.abs(value - warnMax) * 15);
-    };
-
-    const ammoniaScore = this.water.ammonia < thresh.ammonia.warn ? 100 :
-      this.water.ammonia < thresh.ammonia.danger ? 60 : Math.max(0, 100 - (this.water.ammonia - thresh.ammonia.warn) * 30);
-    const nitriteScore = this.water.nitrite < thresh.nitrite.warn ? 100 :
-      this.water.nitrite < thresh.nitrite.danger ? 60 : Math.max(0, 100 - (this.water.nitrite - thresh.nitrite.warn) * 100);
-    const nitrateScore = this.water.nitrate < thresh.nitrate.warn ? 100 :
-      this.water.nitrate < thresh.nitrate.danger ? 70 : Math.max(0, 100 - (this.water.nitrate - thresh.nitrate.warn) * 0.5);
-    const phScore = scoreParam(this.water.ph, thresh.ph.warnLow, thresh.ph.warnHigh, 6.8, 7.2);
-    const tempScore = scoreParam(this.water.temperature, thresh.temperature.warnLow, thresh.temperature.warnHigh, 22, 28);
-    const doScore = this.water.dissolvedOxygen > thresh.dissolvedOxygen.warn ? 100 :
-      this.water.dissolvedOxygen > thresh.dissolvedOxygen.danger ? 60 : Math.max(0, 100 - (thresh.dissolvedOxygen.warn - this.water.dissolvedOxygen) * 20);
-
-    this.healthScore = Math.round(
-      0.30 * ammoniaScore +
-      0.20 * nitriteScore +
-      0.20 * nitrateScore +
-      0.10 * phScore +
-      0.10 * tempScore +
-      0.10 * doScore
-    );
+    const ammoniaScore = Math.max(0, 100 - this.ammonia * 40);
+    const nitriteScore = Math.max(0, 100 - this.nitrite * 150);
+    const nitrateScore = this.nitrate <= 80 ? 100 : Math.max(0, 100 - (this.nitrate - 80) * 1.5);
+    const phScore = this.ph >= 6.5 && this.ph <= 7.8 ? 100
+      : Math.max(0, 100 - (Math.abs(this.ph - 7) > 0.8 ? Math.abs(this.ph - 7) * 30 : Math.abs(this.ph - 7) * 20));
+    const tempScore = this.temperature >= 20 && this.temperature <= 28 ? 100
+      : Math.max(0, 100 - Math.abs(this.temperature - 24) * 4);
+    const doScore = Math.max(0, 100 - (8 - this.dissolvedOxygen) * 15);
+    this.healthScore = ammoniaScore * 0.3 + nitriteScore * 0.2 + nitrateScore * 0.2
+      + phScore * 0.1 + tempScore * 0.1 + doScore * 0.1;
   }
 
   _checkAlerts() {
-    const now = Math.floor(this.time);
-    const thresh = CONFIG.ALERT_THRESHOLDS;
-
-    const checks = [
-      {
-        key: 'ammonia',
-        level: this.water.ammonia > thresh.ammonia.danger ? 'danger' :
-               this.water.ammonia > thresh.ammonia.warn ? 'warning' : null,
-        message: `氨氮浓度过高: ${this.water.ammonia.toFixed(2)} mg/L`,
-        suggestion: thresh.ammonia.suggestion,
-        paramName: '氨氮'
-      },
-      {
-        key: 'nitrite',
-        level: this.water.nitrite > thresh.nitrite.danger ? 'danger' :
-               this.water.nitrite > thresh.nitrite.warn ? 'warning' : null,
-        message: `亚硝酸盐浓度过高: ${this.water.nitrite.toFixed(3)} mg/L`,
-        suggestion: thresh.nitrite.suggestion,
-        paramName: '亚硝酸盐'
-      },
-      {
-        key: 'nitrate',
-        level: this.water.nitrate > thresh.nitrate.danger ? 'danger' :
-               this.water.nitrate > thresh.nitrate.warn ? 'warning' : null,
-        message: `硝酸盐浓度过高: ${this.water.nitrate.toFixed(1)} mg/L`,
-        suggestion: thresh.nitrate.suggestion,
-        paramName: '硝酸盐'
-      },
-      {
-        key: 'ph',
-        level: (this.water.ph < thresh.ph.dangerLow || this.water.ph > thresh.ph.dangerHigh) ? 'danger' :
-               (this.water.ph < thresh.ph.warnLow || this.water.ph > thresh.ph.warnHigh) ? 'warning' : null,
-        message: `pH值异常: ${this.water.ph.toFixed(2)}`,
-        suggestion: thresh.ph.suggestion,
-        paramName: 'pH值'
-      },
-      {
-        key: 'temperature',
-        level: (this.water.temperature < thresh.temperature.dangerLow || this.water.temperature > thresh.temperature.dangerHigh) ? 'danger' :
-               (this.water.temperature < thresh.temperature.warnLow || this.water.temperature > thresh.temperature.warnHigh) ? 'warning' : null,
-        message: `温度异常: ${this.water.temperature.toFixed(1)}°C`,
-        suggestion: thresh.temperature.suggestion,
-        paramName: '温度'
-      },
-      {
-        key: 'dissolvedOxygen',
-        level: this.water.dissolvedOxygen < thresh.dissolvedOxygen.danger ? 'danger' :
-               this.water.dissolvedOxygen < thresh.dissolvedOxygen.warn ? 'warning' : null,
-        message: `溶解氧不足: ${this.water.dissolvedOxygen.toFixed(2)} mg/L`,
-        suggestion: thresh.dissolvedOxygen.suggestion,
-        paramName: '溶解氧'
-      }
+    const params = [
+      { key: 'ammonia', label: '氨氮', val: this.ammonia, thresh: CONFIG.ALERT_THRESHOLDS.ammonia, format: v => v.toFixed(2) + ' mg/L' },
+      { key: 'nitrite', label: '亚硝酸盐', val: this.nitrite, thresh: CONFIG.ALERT_THRESHOLDS.nitrite, format: v => v.toFixed(3) + ' mg/L' },
+      { key: 'nitrate', label: '硝酸盐', val: this.nitrate, thresh: CONFIG.ALERT_THRESHOLDS.nitrate, format: v => v.toFixed(1) + ' mg/L' },
+      { key: 'ph', label: 'pH值', val: this.ph, thresh: CONFIG.ALERT_THRESHOLDS.ph, format: v => v.toFixed(2) },
+      { key: 'temperature', label: '温度', val: this.temperature, thresh: CONFIG.ALERT_THRESHOLDS.temperature, format: v => v.toFixed(1) + '°C' },
+      { key: 'dissolvedOxygen', label: '溶解氧', val: this.dissolvedOxygen, thresh: CONFIG.ALERT_THRESHOLDS.dissolvedOxygen, format: v => v.toFixed(2) + ' mg/L' }
     ];
-
-    for (const check of checks) {
-      if (check.level && now - (this._lastAlertCheck[check.key] || -1000) >= 60) {
-        this.addAlert(check.level, check.message, check.suggestion);
-        this._lastAlertCheck[check.key] = now;
-      } else if (!check.level) {
-        this._lastAlertCheck[check.key] = null;
+    for (const p of params) {
+      let level = null;
+      if (p.key === 'ph' || p.key === 'temperature') {
+        if (p.val < p.thresh.dangerLow || p.val > p.thresh.dangerHigh) level = 'danger';
+        else if (p.val < p.thresh.warnLow || p.val > p.thresh.warnHigh) level = 'warning';
+      } else {
+        if (p.val >= p.thresh.danger) level = 'danger';
+        else if (p.val >= p.thresh.warn) level = 'warning';
+      }
+      if (level) {
+        const lastTime = this.lastAlertTime[p.key] || 0;
+        if (this.simulationTime - lastTime > 60) {
+          this.alerts.unshift({
+            id: Date.now() + Math.random(),
+            time: this.simulationTime,
+            parameter: p.key,
+            parameterLabel: p.label,
+            level: level,
+            value: p.val,
+            valueDisplay: p.format(p.val),
+            message: `${p.label} 异常 (${p.format(p.val)})`,
+            suggestion: p.thresh.suggestion
+          });
+          this.alerts = this.alerts.slice(0, 50);
+          this.lastAlertTime[p.key] = this.simulationTime;
+          if (level === 'warning') { this.alertStats.warning[p.key]++; this.totalWarnings++; }
+          else { this.alertStats.danger[p.key]++; this.totalDangers++; }
+        }
       }
     }
   }
 
   _recordHistory() {
-    const recordInterval = 1;
-    const lastRecord = this.history.length > 0 ? this.history[this.history.length - 1].time : -Infinity;
-    if (this.time - lastRecord >= recordInterval) {
-      this.history.push({
-        time: this.time,
-        ammonia: this.water.ammonia,
-        nitrite: this.water.nitrite,
-        nitrate: this.water.nitrate,
-        ph: this.water.ph,
-        temperature: this.water.temperature,
-        dissolvedOxygen: this.water.dissolvedOxygen
+    const point = {
+      time: this.simulationTime,
+      ammonia: this.ammonia,
+      nitrite: this.nitrite,
+      nitrate: this.nitrate,
+      ph: this.ph,
+      temperature: this.temperature,
+      dissolvedOxygen: this.dissolvedOxygen,
+      healthScore: this.healthScore
+    };
+    this.fineHistory.push(point);
+    if (this.fineHistory.length > CONFIG.MAX_FINE_HISTORY) this.fineHistory.shift();
+
+    for (const k of ['ammonia','nitrite','nitrate','ph','temperature','dissolvedOxygen','healthScore']) {
+      this.aggWindow.sum[k] += point[k];
+    }
+    this.aggWindow.count++;
+    this.aggWindowCounter++;
+
+    const aggWindowSize = Math.max(1, Math.floor(this.simulationTime / CONFIG.AGG_THRESHOLD) + 1);
+    if (this.aggWindowCounter >= aggWindowSize) {
+      const c = this.aggWindow.count;
+      const s = this.aggWindow.sum;
+      this.aggHistory.push({
+        time: point.time,
+        ammonia: s.ammonia / c, nitrite: s.nitrite / c, nitrate: s.nitrate / c,
+        ph: s.ph / c, temperature: s.temperature / c,
+        dissolvedOxygen: s.dissolvedOxygen / c, healthScore: s.healthScore / c,
+        aggregated: true
       });
-      if (this.history.length > CONFIG.MAX_HISTORY_POINTS) {
-        this.history.shift();
-      }
+      this.aggWindow = {
+        sum: { ammonia: 0, nitrite: 0, nitrate: 0, ph: 0, temperature: 0, dissolvedOxygen: 0, healthScore: 0 },
+        count: 0
+      };
+      this.aggWindowCounter = 0;
+      if (this.aggHistory.length > CONFIG.MAX_AGG_HISTORY) this.aggHistory.shift();
     }
+
+    this.healthScoreHistory.push(this.healthScore);
+    if (this.healthScoreHistory.length > 10000) this.healthScoreHistory.shift();
   }
 
-  addFish(speciesId) {
-    const species = CONFIG.FISH_SPECIES[speciesId];
-    if (!species) return null;
-    const fish = {
-      id: 'fish_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-      species: speciesId,
-      name: species.name + ' #' + (this.fishes.length + 1),
-      age: 0,
-      health: 85,
-      activity: 80,
-      growth: 0,
-      size: species.baseSize
-    };
-    this.fishes.push(fish);
-    return fish;
+  getFullHistory() {
+    if (this.aggHistory.length === 0) return [...this.fineHistory];
+    const lastAggTime = this.aggHistory[this.aggHistory.length - 1].time;
+    const fineRecent = this.fineHistory.filter(p => p.time > lastAggTime);
+    return [...this.aggHistory, ...fineRecent];
   }
 
-  removeFish(id) {
-    this.fishes = this.fishes.filter(f => f.id !== id);
+  getChartHistory() {
+    if (this.aggHistory.length === 0) return [...this.fineHistory];
+    const lastAggTime = this.aggHistory[this.aggHistory.length - 1].time;
+    const fineRecent = this.fineHistory.filter(p => p.time > lastAggTime);
+    const combined = [...this.aggHistory, ...fineRecent];
+    return combined.slice(-800);
   }
 
-  addPlant(speciesId) {
-    const species = CONFIG.PLANT_SPECIES[speciesId];
-    if (!species) return null;
-    const plant = {
-      id: 'plant_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-      species: speciesId,
-      name: species.name + ' #' + (this.plants.length + 1),
-      age: 0,
-      health: 90,
-      growth: 5,
-      stage: 'seedling'
-    };
-    this.plants.push(plant);
-    return plant;
-  }
-
-  removePlant(id) {
-    this.plants = this.plants.filter(p => p.id !== id);
-  }
-
-  feed() {
-    if (this._feedingCooldown > 0) return false;
-    this._feedingCooldown = 86400;
+  feedFish() {
     for (const fish of this.fishes) {
-      fish.activity = Math.min(100, fish.activity + 15);
+      fish.health = Math.min(100, fish.health + 2);
+      this.ammonia += 0.015;
     }
-    this.water.ammonia += 0.05 * this.fishes.length;
-    return true;
+    if (this.fishes.length > 0) this.ammonia += this.fishes.length * 0.01;
   }
-
-  changeWater(percent = 0.3) {
-    const freshWater = {
-      ammonia: 0.01,
-      nitrite: 0.005,
-      nitrate: 5,
-      ph: 7.2,
-      temperature: 24,
-      dissolvedOxygen: 8.5
-    };
-    this.water.ammonia = this.water.ammonia * (1 - percent) + freshWater.ammonia * percent;
-    this.water.nitrite = this.water.nitrite * (1 - percent) + freshWater.nitrite * percent;
-    this.water.nitrate = this.water.nitrate * (1 - percent) + freshWater.nitrate * percent;
-    this.water.ph = this.water.ph * (1 - percent) + freshWater.ph * percent;
-    this.water.temperature = this.water.temperature * (1 - percent) + freshWater.temperature * percent;
-    this.water.dissolvedOxygen = this.water.dissolvedOxygen * (1 - percent) + freshWater.dissolvedOxygen * percent;
+  changeWater(percent) {
+    const factor = 1 - percent / 100;
+    this.ammonia *= factor;
+    this.nitrite *= factor;
+    this.nitrate *= factor;
+    this.dissolvedOxygen = this.dissolvedOxygen * factor + 8.5 * (1 - factor);
+    this.ph = this.ph * factor + 7 * (1 - factor);
   }
+  adjustPH(delta) { this.ph = Math.max(5.5, Math.min(9, this.ph + delta)); }
+  adjustTemperature(delta) { this.temperature = Math.max(10, Math.min(40, this.temperature + delta)); }
+  addAeration() { this.dissolvedOxygen = Math.min(15, this.dissolvedOxygen + 0.5); }
 
-  setTargetPh(ph) {
-    this._targetPh = Math.max(6, Math.min(8.5, ph));
-  }
-
-  setTargetTemperature(temp) {
-    this._targetTemperature = Math.max(15, Math.min(35, temp));
-  }
-
-  boostOxygen() {
-    this._oxygenBoost = 1.5;
-  }
-
-  addAlert(level, message, suggestion) {
-    this.alerts.unshift({
-      id: 'alert_' + Date.now(),
-      time: this.time,
-      level,
-      message,
-      suggestion
+  addFish(species) {
+    this.fishes.push({
+      id: Date.now() + Math.random(),
+      species, age: 0,
+      size: CONFIG.FISH_SPECIES[species].baseSize,
+      health: 100, activity: 1,
+      x: 0.2 + Math.random() * 0.5, y: 0.2 + Math.random() * 0.5,
+      dx: (Math.random() - 0.5) * 0.05, dy: (Math.random() - 0.5) * 0.05
     });
-    if (this.alerts.length > 50) {
-      this.alerts.pop();
-    }
   }
 
-  clearAlerts() {
-    this.alerts = [];
+  addPlant(species) {
+    this.plants.push({
+      id: Date.now() + Math.random(),
+      species, age: 0, growth: 0, health: 100, isMature: false,
+      slotIndex: this.plants.length % 9
+    });
   }
 
-  getSensorReading(type) {
-    const noise = () => (Math.random() - 0.5) * 0.05;
-    switch (type) {
-      case 'ph': return +(this.water.ph + noise() * 0.4).toFixed(2);
-      case 'temperature': return +(this.water.temperature + noise() * 1.0).toFixed(1);
-      case 'dissolvedOxygen': return +(this.water.dissolvedOxygen + noise() * 0.5).toFixed(2);
-      case 'volume': return this.water.volume;
-      default: return 0;
-    }
+  removeFish(id) { const i = this.fishes.findIndex(f => f.id === id); if (i >= 0) this.fishes.splice(i, 1); }
+  removePlant(id) { const i = this.plants.findIndex(p => p.id === id); if (i >= 0) this.plants.splice(i, 1); }
+
+  getAverageFishHealth() {
+    return this.fishes.length === 0 ? 0 : this.fishes.reduce((s, f) => s + f.health, 0) / this.fishes.length;
+  }
+  getAverageActivity() {
+    return this.fishes.length === 0 ? 0 : this.fishes.reduce((s, f) => s + f.activity, 0) / this.fishes.length;
+  }
+  getAveragePlantHealth() {
+    return this.plants.length === 0 ? 0 : this.plants.reduce((s, p) => s + p.health, 0) / this.plants.length;
+  }
+  getAverageHealthScore() {
+    if (this.healthScoreHistory.length === 0) return this.healthScore;
+    return this.healthScoreHistory.reduce((a, b) => a + b, 0) / this.healthScoreHistory.length;
+  }
+  getHarvestableCount() { return this.plants.filter(p => p.isMature).length; }
+  getTotalAmmoniaProduction() {
+    return this.fishes.reduce((s, f) =>
+      s + CONFIG.FISH_SPECIES[f.species].ammoniaProduction * f.size * (f.health / 100), 0);
+  }
+  getTotalNitrateUptake() {
+    return this.plants.reduce((s, p) =>
+      s + CONFIG.PLANT_SPECIES[p.species].nitrateUptake * (1 + p.health / 100) *
+        (p.isMature ? 0.3 : 1), 0);
   }
 
-  getParamStatus(param) {
-    const thresh = CONFIG.ALERT_THRESHOLDS;
-    switch (param) {
-      case 'ph':
-        if (this.water.ph < thresh.ph.dangerLow || this.water.ph > thresh.ph.dangerHigh) return 'danger';
-        if (this.water.ph < thresh.ph.warnLow || this.water.ph > thresh.ph.warnHigh) return 'warning';
-        return 'normal';
-      case 'temperature':
-        if (this.water.temperature < thresh.temperature.dangerLow || this.water.temperature > thresh.temperature.dangerHigh) return 'danger';
-        if (this.water.temperature < thresh.temperature.warnLow || this.water.temperature > thresh.temperature.warnHigh) return 'warning';
-        return 'normal';
-      case 'dissolvedOxygen':
-        if (this.water.dissolvedOxygen < thresh.dissolvedOxygen.danger) return 'danger';
-        if (this.water.dissolvedOxygen < thresh.dissolvedOxygen.warn) return 'warning';
-        return 'normal';
-      default:
-        return 'normal';
-    }
+  generateSuggestions() {
+    const suggestions = [];
+    if (this.fishes.length === 0) suggestions.push({ type: 'warn', text: '鱼池暂无鱼类，系统无法启动完整氮循环' });
+    if (this.plants.length === 0) suggestions.push({ type: 'warn', text: '种植床没有植物，硝酸盐将持续积累' });
+    if (this.ammonia >= CONFIG.ALERT_THRESHOLDS.ammonia.warn || this.nitrite >= CONFIG.ALERT_THRESHOLDS.nitrite.warn)
+      suggestions.push({ type: 'danger', text: '氮循环异常：建议换水30%并减少喂食' });
+    if (this.nitrate >= CONFIG.ALERT_THRESHOLDS.nitrate.warn)
+      suggestions.push({ type: 'warn', text: '硝酸盐偏高：建议增加更多植物吸收' });
+    if (this.ph < CONFIG.ALERT_THRESHOLDS.ph.warnLow || this.ph > CONFIG.ALERT_THRESHOLDS.ph.warnHigh)
+      suggestions.push({ type: 'warn', text: `pH偏离最佳区间 (当前${this.ph.toFixed(2)})，建议调节` });
+    if (this.temperature < CONFIG.ALERT_THRESHOLDS.temperature.warnLow || this.temperature > CONFIG.ALERT_THRESHOLDS.temperature.warnHigh)
+      suggestions.push({ type: 'warn', text: `温度异常 (当前${this.temperature.toFixed(1)}°C)` });
+    if (this.dissolvedOxygen < CONFIG.ALERT_THRESHOLDS.dissolvedOxygen.warn)
+      suggestions.push({ type: 'danger', text: `溶解氧不足 (当前${this.dissolvedOxygen.toFixed(2)}mg/L)，请立即增氧` });
+    if (this.totalDangers > 0 && this.healthScore < 60)
+      suggestions.push({ type: 'danger', text: '系统健康评分过低，建议暂停喂食并做全面水质检测' });
+    const harvestable = this.getHarvestableCount();
+    if (harvestable > 0) suggestions.push({ type: 'good', text: `有 ${harvestable} 株植物已成熟，可考虑采收` });
+    if (this.fishes.length > 0 && this.plants.length > 0 && this.healthScore > 85)
+      suggestions.push({ type: 'good', text: '系统状态良好，氮循环稳定运行' });
+    if (this.fishes.length > 0 && this.getAverageFishHealth() < 80)
+      suggestions.push({ type: 'warn', text: `鱼类平均健康较低 (${this.getAverageFishHealth().toFixed(1)}%)，请检查水质` });
+    if (this.plants.length > 0 && this.getAveragePlantHealth() < 70)
+      suggestions.push({ type: 'warn', text: `植物平均健康较低 (${this.getAveragePlantHealth().toFixed(1)}%)，请检查pH和营养` });
+    if (suggestions.length === 0) suggestions.push({ type: 'good', text: '系统运行正常，继续保持' });
+    return suggestions;
   }
 
   exportCSV() {
-    const headers = ['时间(秒)', '氨氮(mg/L)', '亚硝酸盐(mg/L)', '硝酸盐(mg/L)', 'pH', '温度(°C)', '溶解氧(mg/L)'];
-    const rows = this.history.map(h => [
-      h.time.toFixed(0),
-      h.ammonia.toFixed(4),
-      h.nitrite.toFixed(4),
-      h.nitrate.toFixed(2),
-      h.ph.toFixed(2),
-      h.temperature.toFixed(2),
-      h.dissolvedOxygen.toFixed(2)
-    ]);
-    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    return '\uFEFF' + csv;
-  }
-
-  reset() {
-    this.time = 0;
-    this.speed = 1;
-    this.paused = false;
-    this.water = {
-      volume: 500,
-      ammonia: 0.1,
-      nitrite: 0.02,
-      nitrate: 15,
-      ph: 7.0,
-      temperature: 25,
-      dissolvedOxygen: 7.5
+    const full = this.getFullHistory();
+    let data = full;
+    if (full.length > 10000) {
+      const step = Math.ceil(full.length / 10000);
+      data = full.filter((_, i) => i % step === 0);
+    }
+    const fmt = t => {
+      const d = Math.floor(t / 86400);
+      const h = Math.floor((t % 86400) / 3600);
+      const m = Math.floor((t % 3600) / 60);
+      const s = Math.floor(t % 60);
+      return `${d}天${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
     };
-    this.fishes = [];
-    this.plants = [];
-    this.alerts = [];
-    this.history = [];
-    this.healthScore = 100;
-    this._targetPh = undefined;
-    this._targetTemperature = undefined;
-    this._oxygenBoost = 0;
-    this._feedingCooldown = 0;
-    this._lastAlertCheck = {};
-  }
-}
-
-class UIManager {
-  constructor(system) {
-    this.system = system;
-    this._initElements();
-    this._initEventListeners();
-  }
-
-  _initElements() {
-    this.els = {
-      healthScore: document.getElementById('healthScore'),
-      healthRing: document.getElementById('healthRing'),
-      systemTime: document.getElementById('systemTime'),
-      phValue: document.getElementById('phValue'),
-      phStatus: document.getElementById('phStatus'),
-      tempValue: document.getElementById('tempValue'),
-      tempStatus: document.getElementById('tempStatus'),
-      doValue: document.getElementById('doValue'),
-      doStatus: document.getElementById('doStatus'),
-      volumeValue: document.getElementById('volumeValue'),
-      sensorPh: document.getElementById('sensorPh'),
-      sensorTemp: document.getElementById('sensorTemp'),
-      sensorDo: document.getElementById('sensorDo'),
-      btnFeed: document.getElementById('btnFeed'),
-      btnWaterChange: document.getElementById('btnWaterChange'),
-      btnOxygen: document.getElementById('btnOxygen'),
-      phSlider: document.getElementById('phSlider'),
-      phSliderValue: document.getElementById('phSliderValue'),
-      tempSlider: document.getElementById('tempSlider'),
-      tempSliderValue: document.getElementById('tempSliderValue'),
-      fishSelect: document.getElementById('fishSelect'),
-      addFishBtn: document.getElementById('addFishBtn'),
-      plantSelect: document.getElementById('plantSelect'),
-      addPlantBtn: document.getElementById('addPlantBtn'),
-      fishList: document.getElementById('fishList'),
-      plantList: document.getElementById('plantList'),
-      fishesContainer: document.getElementById('fishesContainer'),
-      plantsContainer: document.getElementById('plantsContainer'),
-      alertsList: document.getElementById('alertsList'),
-      clearAlerts: document.getElementById('clearAlerts'),
-      pauseBtn: document.getElementById('pauseBtn'),
-      pauseIcon: document.getElementById('pauseIcon'),
-      pauseText: document.getElementById('pauseText'),
-      resetBtn: document.getElementById('resetBtn'),
-      speedSlider: document.getElementById('speedSlider'),
-      speedValue: document.getElementById('speedValue'),
-      exportBtn: document.getElementById('exportBtn'),
-      chart: document.getElementById('waterChart'),
-      tabBtns: document.querySelectorAll('.tab-btn'),
-      tabContents: document.querySelectorAll('.tab-content')
-    };
-  }
-
-  _initEventListeners() {
-    this.els.btnFeed.addEventListener('click', () => {
-      if (this.system.feed()) {
-        this._flashButton(this.els.btnFeed);
-      }
-    });
-    this.els.btnWaterChange.addEventListener('click', () => {
-      this.system.changeWater(0.3);
-      this._flashButton(this.els.btnWaterChange);
-    });
-    this.els.btnOxygen.addEventListener('click', () => {
-      this.system.boostOxygen();
-      this._flashButton(this.els.btnOxygen);
-    });
-
-    this.els.phSlider.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      this.els.phSliderValue.textContent = val.toFixed(1);
-      this.system.setTargetPh(val);
-    });
-    this.els.tempSlider.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      this.els.tempSliderValue.textContent = val.toFixed(1);
-      this.system.setTargetTemperature(val);
-    });
-
-    this.els.addFishBtn.addEventListener('click', () => {
-      const val = this.els.fishSelect.value;
-      if (val) {
-        this.system.addFish(val);
-        this.els.fishSelect.value = '';
-        this.updateOrganisms();
-      }
-    });
-    this.els.addPlantBtn.addEventListener('click', () => {
-      const val = this.els.plantSelect.value;
-      if (val) {
-        this.system.addPlant(val);
-        this.els.plantSelect.value = '';
-        this.updateOrganisms();
-      }
-    });
-
-    this.els.clearAlerts.addEventListener('click', () => {
-      this.system.clearAlerts();
-      this.updateAlerts();
-    });
-
-    this.els.pauseBtn.addEventListener('click', () => {
-      this.system.paused = !this.system.paused;
-      this.els.pauseIcon.textContent = this.system.paused ? '▶️' : '⏸️';
-      this.els.pauseText.textContent = this.system.paused ? '继续' : '暂停';
-    });
-
-    this.els.resetBtn.addEventListener('click', () => {
-      if (confirm('确定要重置整个系统吗？所有数据将被清除。')) {
-        this.system.reset();
-        this.els.phSlider.value = 7.0;
-        this.els.phSliderValue.textContent = '7.0';
-        this.els.tempSlider.value = 25;
-        this.els.tempSliderValue.textContent = '25';
-        this.els.speedSlider.value = 1;
-        this.els.speedValue.textContent = '1x';
-        this.els.pauseIcon.textContent = '⏸️';
-        this.els.pauseText.textContent = '暂停';
-        this.updateAll();
-      }
-    });
-
-    this.els.speedSlider.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value);
-      this.system.speed = val;
-      this.els.speedValue.textContent = val + 'x';
-    });
-
-    this.els.exportBtn.addEventListener('click', () => this._exportCSV());
-
-    this.els.tabBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const tab = btn.dataset.tab;
-        this.els.tabBtns.forEach(b => b.classList.toggle('active', b === btn));
-        document.getElementById('tabFish').classList.toggle('active', tab === 'fish');
-        document.getElementById('tabPlant').classList.toggle('active', tab === 'plant');
-      });
-    });
-  }
-
-  _flashButton(btn) {
-    btn.style.transform = 'scale(0.95)';
-    setTimeout(() => btn.style.transform = '', 100);
-  }
-
-  _exportCSV() {
-    const csv = this.system.exportCSV();
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
+    let csv = '\uFEFF时间,模拟秒数,氨氮(mg/L),亚硝酸盐(mg/L),硝酸盐(mg/L),pH值,温度(°C),溶解氧(mg/L),健康评分\n';
+    for (const p of data) {
+      csv += `${fmt(p.time)},${p.time.toFixed(0)},${p.ammonia.toFixed(4)},${p.nitrite.toFixed(4)},${p.nitrate.toFixed(2)},${p.ph.toFixed(3)},${p.temperature.toFixed(2)},${p.dissolvedOxygen.toFixed(3)},${p.healthScore.toFixed(1)}\n`;
+    }
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    link.setAttribute('href', url);
-    link.setAttribute('download', `aquaponics_data_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const a = document.createElement('a');
+    const now = new Date();
+    a.href = url;
+    a.download = `aquaponics_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }
-
-  formatTime(seconds) {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = Math.floor(seconds % 60);
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-
-  updateHealth() {
-    this.els.healthScore.textContent = this.system.healthScore;
-    const circumference = 2 * Math.PI * 50;
-    const offset = circumference * (1 - this.system.healthScore / 100);
-    this.els.healthRing.style.strokeDashoffset = offset;
-    let color = '#27AE60';
-    if (this.system.healthScore < 40) color = '#E74C3C';
-    else if (this.system.healthScore < 70) color = '#E67E22';
-    this.els.healthRing.style.stroke = color;
-    this.els.healthRing.style.filter = `drop-shadow(0 0 6px ${color})`;
-  }
-
-  updateTime() {
-    this.els.systemTime.textContent = '模拟时间: ' + this.formatTime(this.system.time);
-  }
-
-  updateSensors() {
-    this.els.phValue.textContent = this.system.getSensorReading('ph');
-    this.els.tempValue.textContent = this.system.getSensorReading('temperature');
-    this.els.doValue.textContent = this.system.getSensorReading('dissolvedOxygen');
-    this.els.volumeValue.textContent = this.system.getSensorReading('volume');
-
-    this._setSensorStatus('ph', this.system.getParamStatus('ph'));
-    this._setSensorStatus('temperature', this.system.getParamStatus('temperature'));
-    this._setSensorStatus('dissolvedOxygen', this.system.getParamStatus('dissolvedOxygen'));
-  }
-
-  _setSensorStatus(sensor, status) {
-    const card = sensor === 'ph' ? this.els.sensorPh :
-                 sensor === 'temperature' ? this.els.sensorTemp : this.els.sensorDo;
-    card.classList.remove('warning', 'danger');
-    if (status === 'warning') card.classList.add('warning');
-    if (status === 'danger') card.classList.add('danger');
-  }
-
-  updateOrganisms() {
-    this._updateFishList();
-    this._updatePlantList();
-    this._updateVisualOrganisms();
-  }
-
-  _updateFishList() {
-    if (this.system.fishes.length === 0) {
-      this.els.fishList.innerHTML = '<div class="empty-state">暂无鱼类，点击上方添加</div>';
-      return;
-    }
-    this.els.fishList.innerHTML = this.system.fishes.map(fish => {
-      const species = CONFIG.FISH_SPECIES[fish.species];
-      const healthClass = fish.health < 40 ? 'danger' : fish.health < 70 ? 'warning' : '';
-      const activityClass = fish.activity < 40 ? 'danger' : fish.activity < 70 ? 'warning' : '';
-      return `
-        <div class="organism-item" data-id="${fish.id}">
-          <div class="organism-avatar">${species.emoji}</div>
-          <div class="organism-info">
-            <div class="organism-name">${fish.name} <span style="color: var(--text-muted); font-size: 11px;">${fish.size.toFixed(1)}cm</span></div>
-            <div class="organism-stats">
-              <div class="stat-item">
-                ❤️ 健康
-                <div class="stat-bar"><div class="stat-bar-fill ${healthClass}" style="width: ${fish.health}%"></div></div>
-                <span style="color: var(--text-muted)">${Math.round(fish.health)}%</span>
-              </div>
-              <div class="stat-item">
-                ⚡ 活跃
-                <div class="stat-bar"><div class="stat-bar-fill ${activityClass}" style="width: ${fish.activity}%"></div></div>
-                <span style="color: var(--text-muted)">${Math.round(fish.activity)}%</span>
-              </div>
-            </div>
-          </div>
-          <button class="remove-btn" data-remove-fish="${fish.id}">×</button>
-        </div>
-      `;
-    }).join('');
-    this.els.fishList.querySelectorAll('[data-remove-fish]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        this.system.removeFish(e.currentTarget.dataset.removeFish);
-        this.updateOrganisms();
-      });
-    });
-  }
-
-  _updatePlantList() {
-    if (this.system.plants.length === 0) {
-      this.els.plantList.innerHTML = '<div class="empty-state">暂无植物，点击上方添加</div>';
-      return;
-    }
-    const stageNames = { seedling: '幼苗', growing: '生长中', mature: '成熟', harvestable: '可收获' };
-    this.els.plantList.innerHTML = this.system.plants.map(plant => {
-      const species = CONFIG.PLANT_SPECIES[plant.species];
-      const healthClass = plant.health < 40 ? 'danger' : plant.health < 70 ? 'warning' : '';
-      const growthClass = plant.growth < 40 ? '' : plant.growth < 80 ? 'warning' : '';
-      return `
-        <div class="organism-item" data-id="${plant.id}">
-          <div class="organism-avatar">${species.emoji}</div>
-          <div class="organism-info">
-            <div class="organism-name">${plant.name} <span style="color: var(--text-muted); font-size: 11px;">${stageNames[plant.stage]}</span></div>
-            <div class="organism-stats">
-              <div class="stat-item">
-                ❤️ 健康
-                <div class="stat-bar"><div class="stat-bar-fill ${healthClass}" style="width: ${plant.health}%"></div></div>
-                <span style="color: var(--text-muted)">${Math.round(plant.health)}%</span>
-              </div>
-              <div class="stat-item">
-                🌱 生长
-                <div class="stat-bar"><div class="stat-bar-fill ${growthClass}" style="width: ${plant.growth}%; background: var(--accent-green);"></div></div>
-                <span style="color: var(--text-muted)">${Math.round(plant.growth)}%</span>
-              </div>
-            </div>
-          </div>
-          <button class="remove-btn" data-remove-plant="${plant.id}">×</button>
-        </div>
-      `;
-    }).join('');
-    this.els.plantList.querySelectorAll('[data-remove-plant]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        this.system.removePlant(e.currentTarget.dataset.removePlant);
-        this.updateOrganisms();
-      });
-    });
-  }
-
-  _updateVisualOrganisms() {
-    this.els.fishesContainer.innerHTML = this.system.fishes.map((fish, i) => {
-      const species = CONFIG.FISH_SPECIES[fish.species];
-      const top = 15 + (i % 4) * 20;
-      const duration = 8 - (fish.activity / 100) * 4;
-      const delay = (i * 1.3) % duration;
-      return `<div class="fish-swim" style="top: ${top}%; animation-duration: ${duration}s; animation-delay: -${delay}s; font-size: ${18 + fish.size}px;">${species.emoji}</div>`;
-    }).join('');
-
-    this.els.plantsContainer.innerHTML = this.system.plants.map((plant, i) => {
-      const species = CONFIG.PLANT_SPECIES[plant.species];
-      const size = 16 + (plant.growth / 100) * 16;
-      return `<span class="plant-icon" style="font-size: ${size}px; animation-delay: ${i * 0.3}s; opacity: ${0.4 + (plant.health / 100) * 0.6};">${species.emoji}</span>`;
-    }).join('');
-  }
-
-  updateAlerts() {
-    if (this.system.alerts.length === 0) {
-      this.els.alertsList.innerHTML = '<div class="empty-state alerts-empty">系统运行正常，暂无警报</div>';
-      return;
-    }
-    this.els.alertsList.innerHTML = this.system.alerts.slice(0, 20).map(alert => `
-      <div class="alert-item ${alert.level}">
-        <div class="alert-header">
-          <span class="alert-type">${alert.level === 'danger' ? '🚨 危险' : '⚠️ 警告'}</span>
-          <span class="alert-time">${this.formatTime(alert.time)}</span>
-        </div>
-        <div class="alert-message">${alert.message}</div>
-        <div class="alert-suggestion">💡 ${alert.suggestion}</div>
-      </div>
-    `).join('');
-  }
-
-  updateAll() {
-    this.updateHealth();
-    this.updateTime();
-    this.updateSensors();
-    this.updateOrganisms();
-    this.updateAlerts();
+    return data.length;
   }
 }
+
+const CHART_CONFIG = {
+  ammonia: { max: 5, unit: 'mg/L', label: '氨氮', color: '#e74c3c' },
+  nitrite: { max: 2, unit: 'mg/L', label: '亚硝酸盐', color: '#f39c12' },
+  nitrate: { max: 200, unit: 'mg/L', label: '硝酸盐', color: '#2ecc71' }
+};
 
 class ChartRenderer {
-  constructor(canvas, system) {
+  constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.system = system;
+    this.dpr = window.devicePixelRatio || 1;
+    this.mode = 'combined';
+    this.visibleParams = new Set(['ammonia', 'nitrite', 'nitrate']);
+    this.hoverIndex = -1;
     this._resize();
     window.addEventListener('resize', () => this._resize());
   }
 
   _resize() {
     const rect = this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = rect.width * dpr;
-    this.canvas.height = rect.height * dpr;
-    this.ctx.scale(dpr, dpr);
+    this.canvas.width = rect.width * this.dpr;
+    this.canvas.height = rect.height * this.dpr;
+    this.ctx.scale(this.dpr, this.dpr);
     this.width = rect.width;
     this.height = rect.height;
+    this.padding = { top: 15, right: 15, bottom: 25, left: 45 };
+    this.chartW = this.width - this.padding.left - this.padding.right;
+    this.chartH = this.height - this.padding.top - this.padding.bottom;
   }
 
-  render() {
+  setMode(mode) {
+    this.mode = mode;
+    if (mode !== 'combined') this.visibleParams = new Set([mode]);
+  }
+
+  toggleParam(p) {
+    if (this.visibleParams.has(p)) this.visibleParams.delete(p);
+    else this.visibleParams.add(p);
+  }
+
+  findHoverIndex(x, history) {
+    if (!history || history.length < 2) return -1;
+    const px = x - this.padding.left;
+    if (px < 0 || px > this.chartW) return -1;
+    const idx = Math.round((px / this.chartW) * (history.length - 1));
+    return Math.max(0, Math.min(history.length - 1, idx));
+  }
+
+  _getVal(p, pt) {
+    if (p === 'ammonia') return pt.ammonia;
+    if (p === 'nitrite') return pt.nitrite;
+    if (p === 'nitrate') return pt.nitrate;
+    return 0;
+  }
+
+  _getMax(param, history) {
+    if (this.mode === 'combined') return CHART_CONFIG[param].max;
+    const vals = history.map(p => this._getVal(param, p));
+    return Math.max(...vals, CHART_CONFIG[param].max * 0.2) * 1.2;
+  }
+
+  _formatTime(t) {
+    const d = Math.floor(t / 86400);
+    const h = Math.floor((t % 86400) / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    if (d > 0) return `${d}天${h}h`;
+    if (h > 0) return `${h}:${String(m).padStart(2,'0')}`;
+    return `${m}分钟`;
+  }
+
+  render(history, currentValues) {
     const ctx = this.ctx;
-    const w = this.width;
-    const h = this.height;
-    const padding = { top: 15, right: 15, bottom: 25, left: 45 };
-    const plotW = w - padding.left - padding.right;
-    const plotH = h - padding.top - padding.bottom;
+    ctx.clearRect(0, 0, this.width, this.height);
 
-    ctx.clearRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(90, 125, 153, 0.15)';
+    ctx.strokeStyle = 'rgba(61, 90, 128, 0.3)';
     ctx.lineWidth = 1;
-    ctx.font = '10px "Space Mono", monospace';
-    ctx.fillStyle = '#5A7D99';
-
-    const yMax = 5;
-    const ySteps = 5;
-    for (let i = 0; i <= ySteps; i++) {
-      const y = padding.top + plotH - (i / ySteps) * plotH;
+    ctx.setLineDash([4, 4]);
+    for (let i = 0; i <= 4; i++) {
+      const y = this.padding.top + (this.chartH / 4) * i;
       ctx.beginPath();
-      ctx.moveTo(padding.left, y);
-      ctx.lineTo(w - padding.right, y);
+      ctx.moveTo(this.padding.left, y);
+      ctx.lineTo(this.width - this.padding.right, y);
       ctx.stroke();
-      const val = (i / ySteps) * yMax;
-      ctx.textAlign = 'right';
-      ctx.fillText(val.toFixed(1), padding.left - 6, y + 3);
+    }
+    ctx.setLineDash([]);
+
+    if (!history || history.length < 2) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px Space Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('正在收集数据...', this.width / 2, this.height / 2);
+      return;
     }
 
-    if (this.system.history.length < 2) return;
+    const len = history.length;
 
-    const data = this.system.history;
-    const drawLine = (key, color, maxVal) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
+    if (this.mode === 'combined') {
+      for (const p of Array.from(this.visibleParams)) {
+        this._drawLine(ctx, history, p, this._getMax(p, history), 0.9);
+      }
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.font = '10px Space Mono, monospace';
+      ctx.textAlign = 'right';
+      for (let i = 0; i <= 4; i++) {
+        const y = this.padding.top + this.chartH * (1 - i / 4);
+        ctx.fillText((CHART_CONFIG.ammonia.max * i / 4).toFixed(1), this.padding.left - 5, y + 4);
+      }
+    } else {
+      const p = this.mode;
+      const maxV = this._getMax(p, history);
+      this._drawLine(ctx, history, p, maxV, 1);
+      ctx.fillStyle = CHART_CONFIG[p].color;
+      ctx.font = 'bold 10px Space Mono, monospace';
+      ctx.textAlign = 'right';
+      for (let i = 0; i <= 4; i++) {
+        const y = this.padding.top + this.chartH * (1 - i / 4);
+        ctx.fillText((maxV * i / 4).toFixed(2), this.padding.left - 5, y + 4);
+      }
+    }
+
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+    ctx.font = '10px Space Mono, monospace';
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= 4; i++) {
+      const idx = Math.min(len - 1, Math.floor((i / 4) * (len - 1)));
+      const x = this.padding.left + this.chartW * i / 4;
+      ctx.fillText(this._formatTime(history[idx].time), x, this.height - 5);
+    }
+
+    if (this.hoverIndex >= 0 && this.hoverIndex < len) {
+      const point = history[this.hoverIndex];
+      const px = this.padding.left + (this.hoverIndex / (len - 1)) * this.chartW;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 3]);
       ctx.beginPath();
-      data.forEach((p, i) => {
-        const x = padding.left + (i / (data.length - 1)) * plotW;
-        const val = Math.min(p[key], maxVal);
-        const y = padding.top + plotH - (val / maxVal) * plotH;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
+      ctx.moveTo(px, this.padding.top);
+      ctx.lineTo(px, this.height - this.padding.bottom);
       ctx.stroke();
-      ctx.shadowBlur = 0;
+      ctx.setLineDash([]);
 
-      if (data.length > 0) {
-        const last = data[data.length - 1];
-        const x = padding.left + plotW;
-        const val = Math.min(last[key], maxVal);
-        const y = padding.top + plotH - (val / maxVal) * plotH;
-        ctx.fillStyle = color;
+      const drawList = this.mode === 'combined' ? Array.from(this.visibleParams) : [this.mode];
+      for (const p of drawList) {
+        const maxV = this._getMax(p, history);
+        const val = this._getVal(p, point);
+        const py = this.padding.top + this.chartH * (1 - Math.min(val / maxV, 1));
         ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.arc(px, py, 5, 0, Math.PI * 2);
+        ctx.fillStyle = CHART_CONFIG[p].color;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    if (currentValues) {
+      const drawList = this.mode === 'combined' ? Array.from(this.visibleParams) : [this.mode];
+      for (const p of drawList) {
+        const maxV = this._getMax(p, history);
+        const val = currentValues[p];
+        const py = this.padding.top + this.chartH * (1 - Math.min(val / maxV, 1));
+        const px = this.width - this.padding.right;
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fillStyle = CHART_CONFIG[p].color;
         ctx.fill();
       }
+    }
+  }
+
+  _drawLine(ctx, history, param, maxV, alpha) {
+    const len = history.length;
+    ctx.beginPath();
+    ctx.strokeStyle = CHART_CONFIG[param].color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < len; i++) {
+      const val = this._getVal(param, history[i]);
+      const x = this.padding.left + (i / (len - 1)) * this.chartW;
+      const y = this.padding.top + this.chartH * (1 - Math.min(val / maxV, 1));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.15;
+    const lastY = this.padding.top + this.chartH;
+    ctx.lineTo(this.padding.left + this.chartW, lastY);
+    ctx.lineTo(this.padding.left, lastY);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, this.padding.top, 0, lastY);
+    grad.addColorStop(0, CHART_CONFIG[param].color + '80');
+    grad.addColorStop(1, CHART_CONFIG[param].color + '00');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+class UIManager {
+  constructor(system) {
+    this.system = system;
+    this.canvas = document.getElementById('waterChart');
+    this.chart = new ChartRenderer(this.canvas);
+    this.tooltip = document.getElementById('chartTooltip');
+    this.tooltipTime = document.getElementById('tooltipTime');
+    this.tooltipAmmoniaVal = document.getElementById('tooltipAmmoniaVal');
+    this.tooltipNitriteVal = document.getElementById('tooltipNitriteVal');
+    this.tooltipNitrateVal = document.getElementById('tooltipNitrateVal');
+    this.cvAmmonia = document.getElementById('cvAmmonia');
+    this.cvNitrite = document.getElementById('cvNitrite');
+    this.cvNitrate = document.getElementById('cvNitrate');
+    this.systemTimeEl = document.getElementById('systemTime');
+    this.healthScoreEl = document.getElementById('healthScore');
+    this.healthRing = document.getElementById('healthRing');
+    this.fishesContainer = document.getElementById('fishesContainer');
+    this.plantsContainer = document.getElementById('plantsContainer');
+    this.filterStatusEl = document.getElementById('filterStatus');
+    this.phValue = document.getElementById('phValue');
+    this.tempValue = document.getElementById('tempValue');
+    this.doValue = document.getElementById('doValue');
+    this.volumeValue = document.getElementById('volumeValue');
+    this.fishCount = document.getElementById('fishCount');
+    this.fishAvgHealth = document.getElementById('fishAvgHealth');
+    this.fishAvgActivity = document.getElementById('fishAvgActivity');
+    this.fishAmmoniaRate = document.getElementById('fishAmmoniaRate');
+    this.plantCount = document.getElementById('plantCount');
+    this.plantAvgHealth = document.getElementById('plantAvgHealth');
+    this.plantHarvestable = document.getElementById('plantHarvestable');
+    this.plantNitrateRate = document.getElementById('plantNitrateRate');
+    this.plantProgressList = document.getElementById('plantProgressList');
+    this.warningCount = document.getElementById('warningCount');
+    this.dangerCount = document.getElementById('dangerCount');
+    this.avgHealthScore = document.getElementById('avgHealthScore');
+    this.runDuration = document.getElementById('runDuration');
+    this.alertBreakdown = document.getElementById('alertBreakdown');
+    this.suggestionList = document.getElementById('suggestionList');
+    this.fishList = document.getElementById('fishList');
+    this.plantList = document.getElementById('plantList');
+    this.alertsList = document.getElementById('alertsList');
+    this._bindEvents();
+    if (this.healthRing) {
+      this.healthRing.style.strokeDasharray = '314';
+      this.healthRing.style.strokeDashoffset = '314';
+    }
+  }
+
+  _bindEvents() {
+    document.getElementById('btnFeed').addEventListener('click', () => this.system.feedFish());
+    document.getElementById('btnWaterChange').addEventListener('click', () => this.system.changeWater(30));
+    document.getElementById('btnOxygen').addEventListener('click', () => this.system.addAeration());
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const rows = this.system.exportCSV();
+      this._flash(`已导出 ${rows} 条数据到CSV`);
+    });
+
+    const phSlider = document.getElementById('phSlider');
+    const phSliderValue = document.getElementById('phSliderValue');
+    phSlider.addEventListener('input', (e) => {
+      const target = parseFloat(e.target.value);
+      const current = this.system.ph;
+      this.system.adjustPH(target - current);
+      phSliderValue.textContent = target.toFixed(1);
+    });
+
+    const tempSlider = document.getElementById('tempSlider');
+    const tempSliderValue = document.getElementById('tempSliderValue');
+    tempSlider.addEventListener('input', (e) => {
+      const target = parseFloat(e.target.value);
+      const current = this.system.temperature;
+      this.system.adjustTemperature(target - current);
+      tempSliderValue.textContent = target.toFixed(0);
+    });
+
+    document.getElementById('fishSelect').addEventListener('change', (e) => {
+      if (e.target.value) { this.system.addFish(e.target.value); e.target.value = ''; }
+    });
+    document.getElementById('plantSelect').addEventListener('change', (e) => {
+      if (e.target.value) { this.system.addPlant(e.target.value); e.target.value = ''; }
+    });
+    document.getElementById('addFishBtn').addEventListener('click', () => {
+      const sel = document.getElementById('fishSelect');
+      if (sel.value) { this.system.addFish(sel.value); sel.value = ''; }
+    });
+    document.getElementById('addPlantBtn').addEventListener('click', () => {
+      const sel = document.getElementById('plantSelect');
+      if (sel.value) { this.system.addPlant(sel.value); sel.value = ''; }
+    });
+
+    const speedSlider = document.getElementById('speedSlider');
+    const speedValue = document.getElementById('speedValue');
+    speedSlider.addEventListener('input', (e) => {
+      const v = parseInt(e.target.value);
+      speedSlider.dataset.speed = v;
+      speedValue.textContent = v + 'x';
+    });
+    speedSlider.dataset.speed = speedSlider.value;
+
+    const pauseBtn = document.getElementById('pauseBtn');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const pauseText = document.getElementById('pauseText');
+    pauseBtn.addEventListener('click', () => {
+      const paused = pauseBtn.classList.toggle('paused');
+      speedSlider.dataset.paused = paused ? '1' : '';
+      if (paused) { pauseIcon.textContent = '▶'; pauseText.textContent = '继续'; }
+      else { pauseIcon.textContent = '⏸️'; pauseText.textContent = '暂停'; }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      if (confirm('确定要重置整个模拟系统吗？所有数据将丢失。')) location.reload();
+    });
+
+    document.getElementById('clearAlerts').addEventListener('click', () => {
+      this.system.alerts = [];
+      this._updateAlerts();
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab' + (btn.dataset.tab === 'fish' ? 'Fish' : 'Plant')).classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const mode = btn.dataset.mode;
+        this.chart.setMode(mode);
+        document.querySelectorAll('.legend-toggle').forEach(l => {
+          if (mode === 'combined') {
+            l.classList.toggle('active', this.chart.visibleParams.has(l.dataset.param));
+          } else {
+            l.classList.toggle('active', l.dataset.param === mode);
+          }
+        });
+      });
+    });
+
+    document.querySelectorAll('.legend-toggle').forEach(el => {
+      el.addEventListener('click', () => {
+        const param = el.dataset.param;
+        this.chart.toggleParam(param);
+        el.classList.toggle('active');
+        if (this.chart.mode !== 'combined') {
+          document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+          document.querySelector('[data-mode="combined"]').classList.add('active');
+          this.chart.mode = 'combined';
+        }
+      });
+    });
+
+    const chartContainer = document.querySelector('.chart-container');
+    this.canvas.addEventListener('mousemove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const history = this.system.getChartHistory();
+      const idx = this.chart.findHoverIndex(x, history);
+      this.chart.hoverIndex = idx;
+      if (idx >= 0 && history[idx]) this._showTooltip(history[idx], e.clientX, e.clientY, chartContainer);
+      else this.tooltip.style.display = 'none';
+    });
+    this.canvas.addEventListener('mouseleave', () => {
+      this.chart.hoverIndex = -1;
+      this.tooltip.style.display = 'none';
+    });
+  }
+
+  _showTooltip(point, cx, cy, container) {
+    const fmt = t => {
+      const d = Math.floor(t / 86400);
+      const h = Math.floor((t % 86400) / 3600);
+      const m = Math.floor((t % 3600) / 60);
+      const s = Math.floor(t % 60);
+      return d > 0 ? `第${d}天 ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${h}h ${m}m ${s}s`;
+    };
+    this.tooltipTime.textContent = fmt(point.time);
+    this.tooltipAmmoniaVal.textContent = point.ammonia.toFixed(3);
+    this.tooltipNitriteVal.textContent = point.nitrite.toFixed(3);
+    this.tooltipNitrateVal.textContent = point.nitrate.toFixed(2);
+    const rect = container.getBoundingClientRect();
+    const tipRect = this.tooltip.getBoundingClientRect();
+    let left = cx - rect.left + 12;
+    let top = cy - rect.top + 12;
+    if (left + tipRect.width > rect.width) left = cx - rect.left - tipRect.width - 12;
+    if (top + tipRect.height > rect.height) top = cy - rect.top - tipRect.height - 12;
+    this.tooltip.style.left = left + 'px';
+    this.tooltip.style.top = top + 'px';
+    this.tooltip.style.display = 'block';
+  }
+
+  _flash(msg) {
+    const el = document.createElement('div');
+    el.textContent = msg;
+    el.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(10,22,40,0.95);border:1px solid #2dd4bf;color:#2dd4bf;padding:10px 20px;border-radius:8px;font-family:Space Mono,monospace;font-size:13px;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,0.3);animation:flash 2s ease-out forwards;';
+    const st = document.createElement('style');
+    st.textContent = '@keyframes flash{0%{opacity:0;transform:translateX(-50%) translateY(-10px)}15%{opacity:1;transform:translateX(-50%) translateY(0)}85%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-10px)}}';
+    document.head.appendChild(st);
+    document.body.appendChild(el);
+    setTimeout(() => { el.remove(); st.remove(); }, 2000);
+  }
+
+  updateDashboard() {
+    const s = this.system;
+    const fmt = t => {
+      const d = Math.floor(t / 86400);
+      const h = Math.floor((t % 86400) / 3600);
+      const m = Math.floor((t % 3600) / 60);
+      const sec = Math.floor(t % 60);
+      return d > 0 ? `${d}天${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`
+        : `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+    };
+    this.systemTimeEl.textContent = '模拟时间: ' + fmt(s.simulationTime);
+    this.healthScoreEl.textContent = s.healthScore.toFixed(1);
+    this.healthScoreEl.className = 'health-score-value ' + (s.healthScore >= 80 ? 'good' : s.healthScore >= 50 ? 'medium' : 'poor');
+    if (this.healthRing) {
+      const offset = 314 * (1 - s.healthScore / 100);
+      this.healthRing.style.strokeDashoffset = offset;
+    }
+
+    this.phValue.textContent = s.ph.toFixed(2);
+    this.tempValue.textContent = s.temperature.toFixed(1);
+    this.doValue.textContent = s.dissolvedOxygen.toFixed(2);
+    this.volumeValue.textContent = s.waterVolume;
+
+    this._setParamStatus('phStatus', s.ph, 6.5, 7.8, 6, 8.5, true);
+    this._setParamStatus('tempStatus', s.temperature, 18, 30, 15, 35, true);
+    this._setParamStatus('doStatus', s.dissolvedOxygen, 6, 4, 0, 100, false);
+
+    this.cvAmmonia.textContent = s.ammonia.toFixed(3);
+    this.cvNitrite.textContent = s.nitrite.toFixed(3);
+    this.cvNitrate.textContent = s.nitrate.toFixed(2);
+
+    if (s.nitrosomonas > 1e7 && s.nitrobacter > 1e7) {
+      this.filterStatusEl.textContent = '运作中';
+      this.filterStatusEl.className = 'filter-status normal';
+    } else {
+      this.filterStatusEl.textContent = '培养中';
+      this.filterStatusEl.className = 'filter-status warning';
+    }
+
+    this._updateFishList();
+    this._updatePlantList();
+    this._updateVisualOrganisms();
+    this._updateAlerts();
+    this._updateChart();
+  }
+
+  _setParamStatus(id, v, warnLowOrWarn, warnHighOrDanger, dangerLow, dangerHigh, isRange) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let level;
+    if (isRange) {
+      if (v < dangerLow || v > dangerHigh) level = 'danger';
+      else if (v < warnLowOrWarn || v > warnHighOrDanger) level = 'warning';
+      else level = 'normal';
+    } else {
+      if (v <= warnHighOrDanger) level = 'danger';
+      else if (v <= warnLowOrWarn) level = 'warning';
+      else level = 'normal';
+    }
+    el.className = 'sensor-status ' + level;
+    el.textContent = level === 'normal' ? '正常' : level === 'warning' ? '警告' : '危险';
+  }
+
+  _updateFishList() {
+    const list = this.fishList;
+    list.innerHTML = '';
+    if (this.system.fishes.length === 0) {
+      list.innerHTML = '<div class="empty-state">暂无鱼类，点击上方添加</div>';
+      return;
+    }
+    for (const fish of this.system.fishes) {
+      const cfg = CONFIG.FISH_SPECIES[fish.species];
+      const hc = fish.health >= 80 ? 'good' : fish.health >= 50 ? 'medium' : 'poor';
+      const div = document.createElement('div');
+      div.className = 'organism-item';
+      div.innerHTML = `<div class="organism-header"><span class="organism-emoji">${cfg.emoji}</span><span class="organism-name">${cfg.name}</span><button class="organism-remove" data-fish="${fish.id}">✕</button></div><div class="organism-stats"><div><span>健康</span><span class="${hc}">${fish.health.toFixed(0)}%</span></div><div><span>活跃</span><span>${(fish.activity * 100).toFixed(0)}%</span></div><div><span>大小</span><span>${fish.size.toFixed(1)}cm</span></div></div>`;
+      list.appendChild(div);
+    }
+    list.querySelectorAll('[data-fish]').forEach(btn => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); this.system.removeFish(parseFloat(btn.dataset.fish)); });
+    });
+  }
+
+  _updatePlantList() {
+    const list = this.plantList;
+    list.innerHTML = '';
+    if (this.system.plants.length === 0) {
+      list.innerHTML = '<div class="empty-state">暂无植物，点击上方添加</div>';
+      return;
+    }
+    for (const plant of this.system.plants) {
+      const cfg = CONFIG.PLANT_SPECIES[plant.species];
+      const hc = plant.health >= 80 ? 'good' : plant.health >= 50 ? 'medium' : 'poor';
+      const div = document.createElement('div');
+      div.className = 'organism-item' + (plant.isMature ? ' harvestable' : '');
+      div.innerHTML = `<div class="organism-header"><span class="organism-emoji">${cfg.emoji}</span><span class="organism-name">${cfg.name}${plant.isMature ? '<span class="harvest-badge">🌟 可收获</span>' : ''}</span><button class="organism-remove" data-plant="${plant.id}">✕</button></div><div class="organism-stats"><div><span>健康</span><span class="${hc}">${plant.health.toFixed(0)}%</span></div><div><span>生长</span><span>${plant.growth.toFixed(0)}%</span></div><div><span>成熟</span><span>${plant.isMature ? '是' : cfg.daysToMature + '天'}</span></div></div>`;
+      list.appendChild(div);
+    }
+    list.querySelectorAll('[data-plant]').forEach(btn => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); this.system.removePlant(parseFloat(btn.dataset.plant)); });
+    });
+  }
+
+  _updateVisualOrganisms() {
+    const fishesContainer = this.fishesContainer;
+    const plantsContainer = this.plantsContainer;
+    const tank = document.getElementById('fishTank');
+    const bed = document.querySelector('.grow-bed');
+    const tankRect = tank ? tank.getBoundingClientRect() : { width: 200, height: 150 };
+    const bedRect = bed ? bed.getBoundingClientRect() : { width: 200, height: 100 };
+
+    fishesContainer.innerHTML = '';
+    for (const fish of this.system.fishes) {
+      fish.x += fish.dx * fish.activity;
+      fish.y += fish.dy * fish.activity;
+      if (fish.x < 0.05 || fish.x > 0.9) fish.dx *= -1;
+      if (fish.y < 0.1 || fish.y > 0.8) fish.dy *= -1;
+      if (Math.random() < 0.005) { fish.dx = (Math.random() - 0.5) * 0.03; fish.dy = (Math.random() - 0.5) * 0.03; }
+      const cfg = CONFIG.FISH_SPECIES[fish.species];
+      const el = document.createElement('div');
+      el.className = 'visual-fish' + (fish.health < 50 ? ' sick' : '');
+      el.textContent = cfg.emoji;
+      el.style.left = (fish.x * 100) + '%';
+      el.style.top = (fish.y * 100) + '%';
+      el.style.fontSize = (16 + fish.size) + 'px';
+      el.style.opacity = 0.5 + fish.health / 200;
+      el.style.transform = fish.dx < 0 ? 'scaleX(-1)' : 'scaleX(1)';
+      fishesContainer.appendChild(el);
+    }
+
+    plantsContainer.innerHTML = '';
+    const slots = 9;
+    for (let i = 0; i < slots; i++) {
+      const slot = document.createElement('div');
+      slot.className = 'plant-slot';
+      slot.style.left = ((i % 3) * 33 + 5) + '%';
+      slot.style.top = (Math.floor(i / 3) * 33 + 10) + '%';
+      plantsContainer.appendChild(slot);
+    }
+    for (let i = 0; i < this.system.plants.length && i < slots; i++) {
+      const plant = this.system.plants[i];
+      const cfg = CONFIG.PLANT_SPECIES[plant.species];
+      const slot = plantsContainer.children[i];
+      if (slot) {
+        slot.innerHTML = `<span class="plant-icon${plant.isMature ? ' harvestable' : ''}" style="font-size:${18 + plant.growth / 8}px;opacity:${0.5 + plant.health / 200}">${cfg.emoji}${plant.isMature ? '<span class="harvest-sparkle">✨</span>' : ''}</span>`;
+      }
+    }
+  }
+
+  _updateAlerts() {
+    const list = this.alertsList;
+    list.innerHTML = '';
+    if (this.system.alerts.length === 0) {
+      list.innerHTML = '<div class="empty-state alerts-empty">系统运行正常，暂无警报</div>';
+      return;
+    }
+    const fmt = t => {
+      const d = Math.floor(t / 86400);
+      const h = Math.floor((t % 86400) / 3600);
+      const m = Math.floor((t % 3600) / 60);
+      return d > 0 ? `${d}天${h}:${String(m).padStart(2,'0')}` : `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+    };
+    for (const alert of this.system.alerts.slice(0, 15)) {
+      const div = document.createElement('div');
+      div.className = `alert-item ${alert.level}`;
+      div.innerHTML = `<div class="alert-header"><span class="alert-level">${alert.level === 'danger' ? '🔴 危险' : '🟡 警告'}</span><span class="alert-param">${alert.parameterLabel}: ${alert.valueDisplay}</span><span class="alert-time">${fmt(alert.time)}</span></div><div class="alert-message">${alert.message}</div><div class="alert-suggestion">💡 ${alert.suggestion}</div>`;
+      list.appendChild(div);
+    }
+  }
+
+  _updateChart() {
+    this.chart.render(this.system.getChartHistory(), {
+      ammonia: this.system.ammonia,
+      nitrite: this.system.nitrite,
+      nitrate: this.system.nitrate
+    });
+  }
+
+  updateReport() {
+    const s = this.system;
+    const fmtTime = t => {
+      const d = Math.floor(t / 86400);
+      const h = Math.floor((t % 86400) / 3600);
+      const m = Math.floor((t % 3600) / 60);
+      if (d > 0) return `${d}天${h}小时${m}分`;
+      if (h > 0) return `${h}小时${m}分`;
+      return `${m}分钟`;
     };
 
-    drawLine('ammonia', '#E74C3C', 5);
-    drawLine('nitrite', '#E67E22', 2);
-    drawLine('nitrate', '#27AE60', 200);
+    this.fishCount.textContent = s.fishes.length;
+    this.fishAvgHealth.textContent = s.getAverageFishHealth().toFixed(1) + '%';
+    this.fishAvgActivity.textContent = (s.getAverageActivity() * 100).toFixed(0) + '%';
+    this.fishAmmoniaRate.textContent = (s.getTotalAmmoniaProduction() * 3600).toFixed(2);
+
+    this.plantCount.textContent = s.plants.length;
+    this.plantAvgHealth.textContent = s.getAveragePlantHealth().toFixed(1) + '%';
+    this.plantHarvestable.textContent = s.getHarvestableCount();
+    this.plantNitrateRate.textContent = (s.getTotalNitrateUptake() * 3600).toFixed(2);
+
+    this.plantProgressList.innerHTML = '';
+    if (s.plants.length === 0) {
+      this.plantProgressList.innerHTML = '<div style="color:#64748b;font-size:11px;padding:8px 0">暂无植物</div>';
+    } else {
+      for (const plant of s.plants.slice(0, 8)) {
+        const cfg = CONFIG.PLANT_SPECIES[plant.species];
+        const div = document.createElement('div');
+        div.className = 'plant-progress-item';
+        div.innerHTML = `<span class="plant-progress-name">${cfg.emoji} ${cfg.name}${plant.isMature ? ' <span class="harvest-icon">🌟</span>' : ''}</span><div class="plant-progress-bar"><div class="plant-progress-fill${plant.isMature ? ' harvestable' : ''}" style="width:${plant.growth}%"></div></div><span class="plant-progress-val">${plant.growth.toFixed(0)}%</span>`;
+        this.plantProgressList.appendChild(div);
+      }
+      if (s.plants.length > 8) {
+        const m = document.createElement('div');
+        m.style.cssText = 'font-size:10px;color:#64748b;text-align:center;padding:4px';
+        m.textContent = `还有 ${s.plants.length - 8} 株...`;
+        this.plantProgressList.appendChild(m);
+      }
+    }
+
+    this.warningCount.textContent = s.totalWarnings;
+    this.dangerCount.textContent = s.totalDangers;
+    const avgHS = s.getAverageHealthScore();
+    this.avgHealthScore.textContent = avgHS.toFixed(1);
+    this.runDuration.textContent = fmtTime(s.simulationTime);
+    if (avgHS < 50) this.avgHealthScore.className = 'stat-value stat-danger';
+    else if (avgHS < 75) this.avgHealthScore.className = 'stat-value stat-warning';
+    else this.avgHealthScore.className = 'stat-value';
+
+    const alertLabels = { ammonia: '氨氮', nitrite: '亚硝酸盐', nitrate: '硝酸盐', ph: 'pH', temperature: '温度', dissolvedOxygen: '溶解氧' };
+    this.alertBreakdown.innerHTML = '';
+    let hasBreakdown = false;
+    for (const k of Object.keys(alertLabels)) {
+      const c = (s.alertStats.warning[k] || 0) + (s.alertStats.danger[k] || 0);
+      if (c > 0) {
+        hasBreakdown = true;
+        const d = document.createElement('div');
+        d.className = `alert-breakdown-item ${k}`;
+        d.innerHTML = `<span>${alertLabels[k]}</span><span class="alert-breakdown-count">${c}</span>`;
+        this.alertBreakdown.appendChild(d);
+      }
+    }
+    if (!hasBreakdown) {
+      this.alertBreakdown.innerHTML = '<div style="font-size:10px;color:#64748b;padding:4px 0">暂无水质异常记录</div>';
+    }
+
+    const suggestions = s.generateSuggestions();
+    this.suggestionList.innerHTML = '';
+    for (const sug of suggestions) {
+      const div = document.createElement('div');
+      div.className = `suggestion-item suggestion-${sug.type}`;
+      const icon = sug.type === 'good' ? '✅' : sug.type === 'warn' ? '⚠️' : '🚨';
+      div.textContent = `${icon} ${sug.text}`;
+      this.suggestionList.appendChild(div);
+    }
   }
 }
 
 const system = new AquaponicsSystem();
 const ui = new UIManager(system);
-const chart = new ChartRenderer(document.getElementById('waterChart'), system);
 
-system.addFish('tilapia');
-system.addFish('tilapia');
-system.addPlant('lettuce');
-system.addPlant('lettuce');
-system.addPlant('mint');
-
-ui.updateAll();
-
-let lastTime = performance.now();
+let lastFrame = performance.now();
 let frameCount = 0;
 
-function gameLoop(now) {
-  const deltaMs = now - lastTime;
-  lastTime = now;
-  const deltaSec = deltaMs / 1000;
+function gameLoop() {
+  const now = performance.now();
+  const dtReal = (now - lastFrame) / 1000;
+  lastFrame = now;
 
-  system.tick(deltaSec);
+  const speedSlider = document.getElementById('speedSlider');
+  const isPaused = speedSlider.dataset.paused === '1';
+  const speed = parseInt(speedSlider.dataset.speed || '1');
+
+  if (!isPaused) {
+    const simDt = Math.min(dtReal * speed, 100) * 1;
+    system.tick(simDt);
+  }
+
+  ui.updateDashboard();
 
   frameCount++;
-  if (frameCount % 2 === 0) {
-    ui.updateHealth();
-    ui.updateTime();
-    ui.updateSensors();
+  if (frameCount % 20 === 0) {
+    ui.updateReport();
   }
-  if (frameCount % 10 === 0) {
-    ui.updateOrganisms();
-    ui.updateAlerts();
-  }
-
-  chart.render();
 
   requestAnimationFrame(gameLoop);
 }
 
-requestAnimationFrame(gameLoop);
+system.addFish('tilapia');
+system.addFish('koi');
+system.addPlant('lettuce');
+system.addPlant('mint');
+system.addPlant('tomato');
+
+gameLoop();

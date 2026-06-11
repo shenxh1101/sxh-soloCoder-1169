@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>虚拟鱼菜共生系统模拟器</title>
   <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <div class="app-container">
@@ -74,19 +74,38 @@
       <section class="panel panel-chart">
         <div class="panel-header">
           <h2 class="panel-title">📈 水质参数变化曲线</h2>
-          <div class="chart-legend">
-            <span class="legend-item"><span class="legend-dot legend-ammonia"></span>氨氮 NH₃-N</span>
-            <span class="legend-item"><span class="legend-dot legend-nitrite"></span>亚硝酸盐 NO₂-N</span>
-            <span class="legend-item"><span class="legend-dot legend-nitrate"></span>硝酸盐 NO₃-N</span>
+          <div class="chart-tools">
+            <div class="chart-mode-switcher">
+              <button class="mode-btn active" data-mode="combined">📊 综合视图</button>
+              <button class="mode-btn" data-mode="ammonia">NH₃</button>
+              <button class="mode-btn" data-mode="nitrite">NO₂</button>
+              <button class="mode-btn" data-mode="nitrate">NO₃</button>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item legend-toggle active" data-param="ammonia"><span class="legend-dot legend-ammonia"></span>氨氮</span>
+              <span class="legend-item legend-toggle active" data-param="nitrite"><span class="legend-dot legend-nitrite"></span>亚硝酸盐</span>
+              <span class="legend-item legend-toggle active" data-param="nitrate"><span class="legend-dot legend-nitrate"></span>硝酸盐</span>
+            </div>
           </div>
         </div>
-        <div class="chart-container">
+        <div class="chart-container" id="chartContainer">
           <canvas id="waterChart" width="800" height="300"></canvas>
-          <div class="chart-y-axis">
+          <div class="chart-tooltip" id="chartTooltip" style="display: none;">
+            <div class="tooltip-time" id="tooltipTime"></div>
+            <div class="tooltip-row" id="tooltipAmmonia"><span class="legend-dot legend-ammonia"></span> 氨氮: <b id="tooltipAmmoniaVal"></b> mg/L</div>
+            <div class="tooltip-row" id="tooltipNitrite"><span class="legend-dot legend-nitrite"></span> 亚硝酸盐: <b id="tooltipNitriteVal"></b> mg/L</div>
+            <div class="tooltip-row" id="tooltipNitrate"><span class="legend-dot legend-nitrate"></span> 硝酸盐: <b id="tooltipNitrateVal"></b> mg/L</div>
+          </div>
+          <div class="chart-y-axis" id="chartYAxis">
             <span class="y-label">浓度 (mg/L)</span>
           </div>
           <div class="chart-x-axis">
             <span class="x-label">时间 →</span>
+          </div>
+          <div class="chart-current-values" id="chartCurrentValues">
+            <div class="cv-item cv-ammonia"><span class="cv-label">氨氮</span><span class="cv-value" id="cvAmmonia">--</span><span class="cv-unit">mg/L</span></div>
+            <div class="cv-item cv-nitrite"><span class="cv-label">亚硝酸盐</span><span class="cv-value" id="cvNitrite">--</span><span class="cv-unit">mg/L</span></div>
+            <div class="cv-item cv-nitrate"><span class="cv-label">硝酸盐</span><span class="cv-value" id="cvNitrate">--</span><span class="cv-unit">mg/L</span></div>
           </div>
         </div>
       </section>
@@ -230,6 +249,50 @@
           <div class="empty-state alerts-empty">系统运行正常，暂无警报</div>
         </div>
       </section>
+
+      <section class="panel panel-report">
+        <div class="panel-header">
+          <h2 class="panel-title">📊 运行报告</h2>
+          <span class="report-badge" id="reportBadge">实时</span>
+        </div>
+        <div class="report-content">
+          <div class="report-section">
+            <div class="report-section-title">🐟 鱼类状态汇总</div>
+            <div class="report-stats" id="fishReportStats">
+              <div class="report-stat"><span class="stat-label">总数量</span><span class="stat-value" id="fishCount">0</span></div>
+              <div class="report-stat"><span class="stat-label">平均健康</span><span class="stat-value" id="fishAvgHealth">--%</span></div>
+              <div class="report-stat"><span class="stat-label">平均活跃</span><span class="stat-value" id="fishAvgActivity">--%</span></div>
+              <div class="report-stat"><span class="stat-label">氨氮产出</span><span class="stat-value" id="fishAmmoniaRate">--</span><span class="stat-unit">mg/h</span></div>
+            </div>
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">🌿 植物生长进度</div>
+            <div class="report-stats" id="plantReportStats">
+              <div class="report-stat"><span class="stat-label">总数量</span><span class="stat-value" id="plantCount">0</span></div>
+              <div class="report-stat"><span class="stat-label">平均健康</span><span class="stat-value" id="plantAvgHealth">--%</span></div>
+              <div class="report-stat"><span class="stat-label">可收获</span><span class="stat-value" id="plantHarvestable">0</span></div>
+              <div class="report-stat"><span class="stat-label">硝酸盐吸收</span><span class="stat-value" id="plantNitrateRate">--</span><span class="stat-unit">mg/h</span></div>
+            </div>
+            <div class="plant-progress-list" id="plantProgressList"></div>
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">⚠️ 水质风险统计</div>
+            <div class="report-stats">
+              <div class="report-stat"><span class="stat-label">警告次数</span><span class="stat-value stat-warning" id="warningCount">0</span></div>
+              <div class="report-stat"><span class="stat-label">危险次数</span><span class="stat-value stat-danger" id="dangerCount">0</span></div>
+              <div class="report-stat"><span class="stat-label">平均健康分</span><span class="stat-value" id="avgHealthScore">--</span></div>
+              <div class="report-stat"><span class="stat-label">运行时长</span><span class="stat-value" id="runDuration">--</span></div>
+            </div>
+            <div class="alert-breakdown" id="alertBreakdown"></div>
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">💡 系统操作建议</div>
+            <div class="suggestion-list" id="suggestionList">
+              <div class="suggestion-item suggestion-good">✅ 系统运行良好，继续保持当前操作</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="simulation-controls">
@@ -257,6 +320,6 @@
     </footer>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
