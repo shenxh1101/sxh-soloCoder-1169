@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>虚拟鱼菜共生系统模拟器</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <div class="header-left">
+        <h1 class="app-title">
+          <span class="title-icon">🌊</span>
+          虚拟鱼菜共生系统模拟器
+        </h1>
+        <p class="app-subtitle">Aquaponics System Simulator</p>
+      </div>
+      <div class="header-right">
+        <div class="health-score-container">
+          <div class="health-score-label">系统健康评分</div>
+          <div class="health-score-ring">
+            <svg viewBox="0 0 120 120" class="health-ring-svg">
+              <circle cx="60" cy="60" r="50" class="health-ring-bg" />
+              <circle cx="60" cy="60" r="50" class="health-ring-fg" id="healthRing" />
+            </svg>
+            <div class="health-score-value" id="healthScore">--</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="panel panel-visual">
+        <div class="panel-header">
+          <h2 class="panel-title">🏞️ 系统概览</h2>
+          <div class="system-time" id="systemTime">模拟时间: 00:00:00</div>
+        </div>
+        <div class="visualization-container">
+          <div class="grow-bed">
+            <div class="grow-bed-label">种植床</div>
+            <div class="plants-container" id="plantsContainer"></div>
+          </div>
+          <div class="water-flow" id="waterFlow">
+            <div class="flow-pipe pipe-down">
+              <span class="flow-arrow">↓</span>
+            </div>
+          </div>
+          <div class="fish-tank" id="fishTank">
+            <div class="tank-water">
+              <div class="water-wave wave-1"></div>
+              <div class="water-wave wave-2"></div>
+              <div class="fishes-container" id="fishesContainer"></div>
+              <div class="bubble" style="left: 20%; animation-delay: 0s;"></div>
+              <div class="bubble" style="left: 45%; animation-delay: 1s;"></div>
+              <div class="bubble" style="left: 70%; animation-delay: 2s;"></div>
+              <div class="bubble" style="left: 85%; animation-delay: 0.5s;"></div>
+            </div>
+            <div class="tank-label">🐟 鱼池</div>
+          </div>
+          <div class="water-flow flow-up">
+            <div class="flow-pipe pipe-up">
+              <span class="flow-arrow">↑</span>
+            </div>
+          </div>
+          <div class="filter-system">
+            <div class="filter-label">⚙️ 硝化过滤</div>
+            <div class="filter-status" id="filterStatus">运作中</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-chart">
+        <div class="panel-header">
+          <h2 class="panel-title">📈 水质参数变化曲线</h2>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-dot legend-ammonia"></span>氨氮 NH₃-N</span>
+            <span class="legend-item"><span class="legend-dot legend-nitrite"></span>亚硝酸盐 NO₂-N</span>
+            <span class="legend-item"><span class="legend-dot legend-nitrate"></span>硝酸盐 NO₃-N</span>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="waterChart" width="800" height="300"></canvas>
+          <div class="chart-y-axis">
+            <span class="y-label">浓度 (mg/L)</span>
+          </div>
+          <div class="chart-x-axis">
+            <span class="x-label">时间 →</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-sensors">
+        <div class="panel-header">
+          <h2 class="panel-title">📡 传感器监测</h2>
+        </div>
+        <div class="sensors-grid">
+          <div class="sensor-card" id="sensorPh">
+            <div class="sensor-icon">🧪</div>
+            <div class="sensor-info">
+              <div class="sensor-name">pH值</div>
+              <div class="sensor-value"><span id="phValue">--</span></div>
+              <div class="sensor-unit">pH</div>
+            </div>
+            <div class="sensor-status" id="phStatus"></div>
+          </div>
+          <div class="sensor-card" id="sensorTemp">
+            <div class="sensor-icon">🌡️</div>
+            <div class="sensor-info">
+              <div class="sensor-name">温度</div>
+              <div class="sensor-value"><span id="tempValue">--</span></div>
+              <div class="sensor-unit">°C</div>
+            </div>
+            <div class="sensor-status" id="tempStatus"></div>
+          </div>
+          <div class="sensor-card" id="sensorDo">
+            <div class="sensor-icon">💨</div>
+            <div class="sensor-info">
+              <div class="sensor-name">溶解氧</div>
+              <div class="sensor-value"><span id="doValue">--</span></div>
+              <div class="sensor-unit">mg/L</div>
+            </div>
+            <div class="sensor-status" id="doStatus"></div>
+          </div>
+          <div class="sensor-card" id="sensorVolume">
+            <div class="sensor-icon">💧</div>
+            <div class="sensor-info">
+              <div class="sensor-name">水量</div>
+              <div class="sensor-value"><span id="volumeValue">--</span></div>
+              <div class="sensor-unit">L</div>
+            </div>
+            <div class="sensor-status"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-control">
+        <div class="panel-header">
+          <h2 class="panel-title">🎮 操作控制</h2>
+        </div>
+        <div class="control-grid">
+          <div class="control-group">
+            <button class="control-btn btn-feed" id="btnFeed">
+              <span class="btn-icon">🍽️</span>
+              <span class="btn-text">喂食</span>
+            </button>
+            <button class="control-btn btn-water" id="btnWaterChange">
+              <span class="btn-icon">🔄</span>
+              <span class="btn-text">换水 30%</span>
+            </button>
+            <button class="control-btn btn-oxygen" id="btnOxygen">
+              <span class="btn-icon">💨</span>
+              <span class="btn-text">增氧</span>
+            </button>
+          </div>
+          <div class="control-group">
+            <div class="slider-control">
+              <label class="slider-label">
+                <span>pH调节</span>
+                <span class="slider-value" id="phSliderValue">7.0</span>
+              </label>
+              <input type="range" class="slider" id="phSlider" min="6.0" max="8.5" step="0.1" value="7.0">
+              <div class="slider-range">
+                <span>6.0 酸</span>
+                <span>8.5 碱</span>
+              </div>
+            </div>
+            <div class="slider-control">
+              <label class="slider-label">
+                <span>温度调节</span>
+                <span class="slider-value" id="tempSliderValue">25</span>
+              </label>
+              <input type="range" class="slider" id="tempSlider" min="15" max="35" step="0.5" value="25">
+              <div class="slider-range">
+                <span>15°C</span>
+                <span>35°C</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-organisms">
+        <div class="panel-header">
+          <h2 class="panel-title">🐠 生物管理</h2>
+          <div class="tab-switcher">
+            <button class="tab-btn active" data-tab="fish">🐟 鱼类</button>
+            <button class="tab-btn" data-tab="plant">🌿 植物</button>
+          </div>
+        </div>
+        <div class="organisms-content">
+          <div class="tab-content active" id="tabFish">
+            <div class="add-organism">
+              <select id="fishSelect" class="organism-select">
+                <option value="">-- 添加鱼类 --</option>
+                <option value="tilapia">罗非鱼 (氨氮产出高)</option>
+                <option value="koi">锦鲤 (氨氮产出中)</option>
+                <option value="goldfish">金鱼 (氨氮产出低)</option>
+              </select>
+              <button class="add-btn" id="addFishBtn">添加</button>
+            </div>
+            <div class="organisms-list" id="fishList">
+              <div class="empty-state">暂无鱼类，点击上方添加</div>
+            </div>
+          </div>
+          <div class="tab-content" id="tabPlant">
+            <div class="add-organism">
+              <select id="plantSelect" class="organism-select">
+                <option value="">-- 添加植物 --</option>
+                <option value="lettuce">生菜 (硝酸盐吸收高)</option>
+                <option value="mint">薄荷 (硝酸盐吸收中)</option>
+                <option value="tomato">番茄 (硝酸盐吸收很高)</option>
+              </select>
+              <button class="add-btn" id="addPlantBtn">添加</button>
+            </div>
+            <div class="organisms-list" id="plantList">
+              <div class="empty-state">暂无植物，点击上方添加</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-alerts">
+        <div class="panel-header">
+          <h2 class="panel-title">⚠️ 警报日志</h2>
+          <button class="clear-btn" id="clearAlerts">清空</button>
+        </div>
+        <div class="alerts-list" id="alertsList">
+          <div class="empty-state alerts-empty">系统运行正常，暂无警报</div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="simulation-controls">
+      <div class="sim-left">
+        <button class="sim-btn" id="pauseBtn">
+          <span class="sim-icon" id="pauseIcon">⏸️</span>
+          <span id="pauseText">暂停</span>
+        </button>
+        <button class="sim-btn" id="resetBtn">
+          <span class="sim-icon">🔄</span>
+          <span>重置</span>
+        </button>
+      </div>
+      <div class="sim-center">
+        <span class="speed-label">模拟速度:</span>
+        <input type="range" class="speed-slider" id="speedSlider" min="1" max="100" step="1" value="1">
+        <span class="speed-value" id="speedValue">1x</span>
+      </div>
+      <div class="sim-right">
+        <button class="sim-btn btn-export" id="exportBtn">
+          <span class="sim-icon">📥</span>
+          <span>导出 CSV</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
